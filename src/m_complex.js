@@ -55,14 +55,16 @@ FX.colorU = (s, palTex) => ({ pal: palTex, dens: s.dens, offs: s.offs, mapping: 
 FX.Big = {
   fromNum(v, p) {
     if (!v || !isFinite(v)) return 0n;
-    const e = Math.floor(Math.log2(Math.abs(v))), m = BigInt(Math.round(v * Math.pow(2, 52 - e))), sh = p - 52 + e;
+    const e = Math.floor(Math.log2(Math.abs(v))), k = 52 - e;
+    const m = BigInt(Math.round(v * Math.pow(2, Math.floor(k / 2)) * Math.pow(2, k - Math.floor(k / 2)))), sh = p - k;
     return sh >= 0 ? m << BigInt(sh) : m >> BigInt(-sh);
   },
   toNum(b, p) {
-    /* nauwkeurig: neem de bovenste bits */
+    /* neem de bovenste ~60 bits; werkt ook voor heel kleine getallen */
+    if (b === 0n) return 0;
     const neg = b < 0n; if (neg) b = -b;
-    const len = b.toString(2).length, sh = Math.max(0, len - 60);
-    const v = Number(b >> BigInt(sh)) * Math.pow(2, sh - p);
+    const L = b.toString(16).length * 4, sh = Math.max(0, L - 64);
+    const e = sh - p, v = Number(b >> BigInt(sh)) * Math.pow(2, Math.max(-1000, e)) * Math.pow(2, e - Math.max(-1000, e));
     return neg ? -v : v;
   },
   reprec(b, from, to) { return to >= from ? b << BigInt(to - from) : b >> BigInt(from - to); },
@@ -82,156 +84,13 @@ FX.Big = {
   }
 };
 
-/* ======================= Mandelbrot met diepe zoom ======================= */
-FX.register({
-  id: 'mandelbrot', group: 'Complexe fractals', name: 'Mandelbrot (diepe zoom)',
-  blurb: 'De bekendste fractal. Je kunt tot ongeveer 10³⁰ keer inzoomen dankzij perturbatietheorie en een referentiebaan met willekeurige precisie.',
-  info: `<p>Neem een complex getal <i>c</i> en reken steeds z ← z² + c, beginnend bij z = 0. Blijft z begrensd, dan hoort c bij de Mandelbrotverzameling (zwart). Ontsnapt z naar oneindig, dan bepaalt de snelheid van ontsnappen de kleur. We gebruiken het <i>gladde</i> iteratiegetal ν = n + 1 − log₂(ln|z|), zodat er geen banden ontstaan.</p>
-  <p><b>Hoe de diepe zoom werkt:</b> een grafische kaart rekent met maar ~7 cijfers. Daarom rekenen we één <i>referentiebaan</i> Zₙ in het midden van het beeld met BigInt-getallen (honderden bits). Voor elke pixel volgt de GPU alleen het kleine verschil δ: δ ← 2Zₙδ + δ² + δ₀. Wordt |Z + δ| kleiner dan |δ|, dan "rebasen" we naar het begin van de baan (de methode van Zhuoran). Zo ontstaan er geen glitches.</p>
-  <p><b>Afstandsschatting</b> gebruikt de afgeleide dz/dc om de afstand tot de rand te schatten. <i>Reliëf</i> gebruikt dezelfde afgeleide als normaalvector: het beeld lijkt dan van boven belicht.</p>
-  <p>Zoom met het scrollwiel of door te knijpen, sleep om te verschuiven, dubbelklik om ×4 in te zoomen. Met hogere zoom heb je meer iteraties nodig.</p>`,
-  defaults: { ...FX.colorDefaults, maxIter: 1000, autoIter: true, shading: 'none', lightAng: 45, aa: 1, res: 1, cx: '-0.5', cy: '0', h: 1.25, goRe: '', goIm: '', goZoom: '' },
-  params: [
-    { type: 'buttons', items: [['view', 'Beeld resetten'], ['out', 'Uitzoomen ×4']] },
-    { type: 'head', label: 'Beroemde plekken' },
-    { key: 'preset', type: 'select', label: 'Ga naar', options: [['', 'Kies een plek…'], ['sea', 'Zeepaardjesvallei'], ['ele', 'Olifantenvallei'], ['mini', 'Mini-Mandelbrot op de reële as'], ['mis', 'Misiurewicz-punt c = i'], ['deep', 'Diepe spiraal (10⁻¹²)'], ['deeper', 'Nog dieper (10⁻²⁴)']] },
-    { type: 'head', label: 'Iteraties' },
-    { key: 'maxIter', type: 'range', label: 'Maximum aantal iteraties', min: 50, max: 100000, step: 1, int: true, log: true },
-    { key: 'autoIter', type: 'check', label: 'Automatisch verhogen bij inzoomen' },
-    ...FX.colorParams,
-    { key: 'shading', type: 'select', label: 'Belichting', options: [['none', 'Geen'], ['de', 'Afstandsschatting (scherpe randen)'], ['relief', 'Reliëf (3D-licht)']] },
-    { key: 'lightAng', type: 'range', label: 'Lichtrichting (°)', min: 0, max: 360, step: 1, show: s => s.shading === 'relief' },
-    { type: 'head', label: 'Kwaliteit' },
-    { key: 'aa', type: 'select', label: 'Anti-aliasing', options: [[1, 'Uit'], [2, '2×2 monsters'], [3, '3×3 monsters']] },
-    { key: 'res', type: 'range', label: 'Resolutie (× schermpixels)', min: 0.25, max: 2, step: 0.25 },
-    { type: 'head', label: 'Coördinaten' },
-    { key: 'goRe', type: 'text', label: 'Reëel deel' },
-    { key: 'goIm', type: 'text', label: 'Imaginair deel' },
-    { key: 'goZoom', type: 'text', label: 'Halve hoogte van het beeld (bv. 1e-10)' },
-    { type: 'buttons', items: [['go', 'Ga naar deze coördinaat'], ['copy', 'Kopieer huidige coördinaat']] },
-  ],
-  create(ctx) {
-    const s = ctx.s, el = ctx.el, B = FX.Big;
-    const cv = document.createElement('canvas'); el.append(cv);
-    const gl = FX.gl.create(cv); FX.gl.needFloat(gl);
-    const prog = new FX.Prog(gl);
-    const P = FX.gl.program(gl, FX.GLSL_HEAD + FX.COLOR_GLSL + `
-uniform sampler2D ref; uniform int refLen, maxIter, shading, aa; uniform vec2 hw, light; uniform float pix;
-out vec4 o;
-vec2 Z(int n){ return texelFetch(ref, ivec2(n & 4095, n >> 12), 0).xy; }
-vec3 shade1(vec2 d0){
-  vec2 d=vec2(0.), q=vec2(0.), z=vec2(0.); int n=0; float r2=0.; int i=0; bool esc=false;
-  for(i=0;i<maxIter;i++){
-    z=Z(n)+d; r2=dot(z,z);
-    if(r2>1e6){ esc=true; break; }
-    if(r2<dot(d,d) || n>=refLen-1){ d=z; n=0; }
-    q=2.*cm(z,q)+vec2(pix,0.);
-    d=2.*cm(Z(n),d)+cm(d,d)+d0; n++;
-  }
-  if(!esc) return inCol;
-  float lz=.5*log(r2), nu=float(i)+1.-log2(lz);
-  vec3 c=palc(nu);
-  if(shading==1){ float de=sqrt(r2)*lz/length(q); c*=clamp(pow(de*2.,.45),0.,1.); }
-  else if(shading==2){ vec2 u=cdiv(z,q); u/=length(u); float t=dot(u,light)+1.5; t/=2.5; c*=clamp(t,0.,1.)*1.25; }
-  return c;
-}
-void main(){
-  vec3 acc=vec3(0.);
-  vec2 dpx = dFdx(uv)*2.*hw.x, dpy=dFdy(uv)*2.*hw.y;
-  for(int a=0;a<aa;a++) for(int b=0;b<aa;b++){
-    vec2 j=(vec2(a,b)+.5)/float(aa)-.5;
-    acc+=shade1((uv*2.-1.)*hw + vec2(j.x*dpx.x, j.y*dpy.y));
-  }
-  o=vec4(acc/float(aa*aa),1.);
-}`);
-    let prec = 64, cx, cy, h = s.h, refTex = null, refLen = 0, refKey = '', palTex = null, palKey = '', W, H, lastDt = 16;
-    const setPrec = () => { const np = Math.max(64, Math.ceil(-Math.log2(h)) + 64); if (np !== prec) { cx = B.reprec(cx, prec, np); cy = B.reprec(cy, prec, np); prec = np; } };
-    const setCenterDec = (re, im) => { prec = Math.max(64, Math.ceil(-Math.log2(h)) + 64); cx = B.fromDec(re, prec) ?? 0n; cy = B.fromDec(im, prec) ?? 0n; };
-    setCenterDec(s.cx, s.cy);
-    const save = () => { const dg = Math.ceil(prec * 0.302) + 2; s.cx = B.toDec(cx, prec, dg); s.cy = B.toDec(cy, prec, dg); s.h = h; };
-    const iters = () => s.autoIter ? Math.max(s.maxIter, Math.min(100000, Math.round(300 + 50 * Math.pow(Math.max(0, Math.log10(1.5 / h)), 2)))) : s.maxIter;
-
-    function buildRef(N) {
-      const key = cx + ',' + cy + ',' + N + ',' + prec; if (key === refKey) return; refKey = key;
-      const data = new Float32Array(4096 * Math.ceil((N + 1) / 4096) * 2);
-      let n = 0;
-      if (h > 1e-13) { /* double precision volstaat */
-        const cr = B.toNum(cx, prec), ci = B.toNum(cy, prec); let zr = 0, zi = 0;
-        for (; n <= N; n++) { data[2 * n] = zr; data[2 * n + 1] = zi; if (zr * zr + zi * zi > 1e6) { n++; break; } const t = zr * zr - zi * zi + cr; zi = 2 * zr * zi + ci; zr = t; }
-      } else {
-        const p = BigInt(prec), lim = 4n << p; let zr = 0n, zi = 0n;
-        for (; n <= N; n++) {
-          data[2 * n] = B.toNum(zr, prec); data[2 * n + 1] = B.toNum(zi, prec);
-          const zr2 = (zr * zr) >> p, zi2 = (zi * zi) >> p;
-          if (zr2 + zi2 > lim) { n++; break; }
-          const t = zr2 - zi2 + cx; zi = ((zr * zi) >> (p - 1n)) + cy; zr = t;
-        }
-      }
-      refLen = Math.min(n, N + 1);
-      if (refTex) gl.deleteTexture(refTex);
-      refTex = FX.gl.tex(gl, 4096, data.length / 8192, { internal: gl.RG32F, format: gl.RG, data });
-    }
-    function size() { const r = ctx.size(s.res); W = r.w; H = r.h; cv.width = W; cv.height = H; prog.resize(W, H); }
-    function changed() { save(); prog.restart(); }
-    function zoomAt(f, x, y) {
-      const Wc = ctx.cw(), Hc = ctx.ch(), u0 = 2 * h / Hc;
-      h = Math.min(4, Math.max(1e-31, h / f)); const u1 = 2 * h / Hc;
-      setPrec();
-      cx += B.fromNum((x - Wc / 2) * (u0 - u1), prec); cy -= B.fromNum((y - Hc / 2) * (u0 - u1), prec);
-      changed();
-    }
-    let lastClick = 0;
-    FX.panzoom(cv, {
-      pan(dx, dy) { const u = 2 * h / ctx.ch(); cx -= B.fromNum(dx * u, prec); cy += B.fromNum(dy * u, prec); changed(); },
-      zoom: zoomAt,
-      click(x, y) { const t = performance.now(); if (t - lastClick < 350) zoomAt(4, x, y); lastClick = t; },
-    });
-    const presets = {
-      sea: ['-0.7453', '0.1127', 0.0065], ele: ['0.2857', '0.0115', 0.0125], mini: ['-1.7548776662466927', '0', 0.0004],
-      mis: ['0', '1', 0.02], deep: ['-0.743643887037158704752191506114774', '0.131825904205311970493132056385139', 2e-12],
-      deeper: ['-0.743643887037158704752191506114774', '0.131825904205311970493132056385139', 2e-24],
-    };
-    size();
-    return {
-      resize() { size(); },
-      param(k) {
-        if (k === 'res') { size(); return; }
-        if (k === 'preset') { const p = presets[s.preset]; s.preset = ''; if (p) { h = p[2]; setCenterDec(p[0], p[1]); changed(); } ctx.sync(); return; }
-        if (['goRe', 'goIm', 'goZoom'].includes(k)) return;
-        prog.restart();
-      },
-      action(a) {
-        if (a === 'view') { h = 1.25; setCenterDec('-0.5', '0'); changed(); }
-        if (a === 'out') zoomAt(0.25, ctx.cw() / 2, ctx.ch() / 2);
-        if (a === 'go') {
-          const z = parseFloat(s.goZoom); if (isFinite(z) && z > 0) h = Math.min(4, Math.max(1e-31, z));
-          const p0 = Math.max(64, Math.ceil(-Math.log2(h)) + 64);
-          const re = B.fromDec(s.goRe || '0', p0), im = B.fromDec(s.goIm || '0', p0);
-          if (re === null || im === null) { ctx.toast('Dat is geen geldig getal.'); return; }
-          prec = p0; cx = re; cy = im; changed();
-        }
-        if (a === 'copy') { save(); s.goRe = s.cx; s.goIm = s.cy; s.goZoom = h.toExponential(6); ctx.sync(); ctx.copy(`${s.cx} ${s.cy} ${s.goZoom}`); }
-      },
-      frame(dt) {
-        const N = iters(); buildRef(N);
-        if (s.pal !== palKey) { palTex = FX.palTex(gl, 'cyc', s.pal, palTex); palKey = s.pal; }
-        const Wc = ctx.cw(), Hc = ctx.ch(), hw = [h * Wc / Hc, h], la = s.lightAng * Math.PI / 180;
-        prog.step(fb => P.use().set({ ...FX.colorU(s, palTex), ref: refTex, refLen, maxIter: N, hw, pix: 2 * h / fb.h, shading: { none: 0, de: 1, relief: 2 }[s.shading], light: [Math.cos(la), Math.sin(la)], aa: fb === prog.prev ? 1 : +s.aa }).draw(fb), dt * 1000);
-        prog.show();
-        const pr = prog.progress();
-        ctx.status(`zoom ${(1.25 / h).toExponential(2)}× · ${N} iteraties · ${h > 1e-13 ? 'referentiebaan in 64-bit' : 'referentiebaan in ' + prec + '-bit'}${pr < 1 ? ' · rendert ' + Math.round(pr * 100) + '%' : ''}`);
-      },
-      destroy() { save(); FX.gl.lose(gl); }
-    };
-  }
-});
-
 /* ======================= Algemene ontsnappingsfractals ======================= */
 FX.ESC_GLSL = FX.GLSL_HEAD + FX.COLOR_GLSL + `
-uniform int type, maxIter, aa, smoothNewton; uniform float power, bail, relax; uniform vec2 C; uniform vec4 view; uniform int newtonPoly;
+uniform int type, maxIter, aa, smoothNewton; uniform float power, bail, relax; uniform vec2 C; uniform vec4 view; uniform int newtonPoly, nRT; uniform vec2 RT[8];
 out vec4 o;
 vec2 nf(vec2 z, out vec2 dz){
   if(newtonPoly==0){ vec2 zn1=cpow(z,power-1.); dz=power*zn1; return cm(zn1,z)-vec2(1.,0.); }
+  if(newtonPoly==3){ vec2 S=vec2(0.); for(int k=0;k<8;k++){ if(k>=nRT) break; vec2 q=z-RT[k]; float qq=dot(q,q); if(qq<1e-22){ dz=vec2(1e18,0.); return vec2(1.,0.); } S+=vec2(q.x,-q.y)/qq; } dz=S; return vec2(1.,0.); }
   if(newtonPoly==1){ vec2 z2=cm(z,z); dz=3.*z2-vec2(2.,0.); return cm(z2,z)-2.*z+vec2(2.,0.); }
   vec2 z2=cm(z,z), z4=cm(z2,z2); /* z^8 + 15 z^4 - 16 */
   dz=8.*cm(cm(z4,z2),z)+60.*cm(z2,z); return cm(z4,z4)+15.*z4-vec2(16.,0.);
@@ -244,6 +103,7 @@ vec3 px(vec2 p){
     float nu=float(i) - (smoothNewton==1 ? log2(max(log(d)/log(1e-6),1e-6)) : 0.);
     if(type==5) return palc(nu*2.);
     float hue=atan(z.y,z.x)/TAU+.5;
+    if(newtonPoly==3){ int bi=0; float bd=1e30; for(int k=0;k<8;k++){ if(k>=nRT) break; float dd=length(z-RT[k]); if(dd<bd){bd=dd;bi=k;} } hue=(float(bi)+.5)/float(nRT); }
     vec3 base=texture(pal,vec2(hue+offs,.5)).rgb;
     return base*clamp(exp(-max(nu,0.)*dens*.09),0.06,1.);
   }
@@ -267,19 +127,22 @@ void main(){
 FX.escapeModule = function (cfg) {
   FX.register({
     id: cfg.id, group: 'Complexe fractals', name: cfg.name, blurb: cfg.blurb, info: cfg.info,
-    defaults: { ...FX.colorDefaults, maxIter: 500, aa: 1, res: 1, power: 2, cr: -0.8, ci: 0.156, animate: false, animR: 0.7885, animSpeed: 0.3, relax: 1, newtonPoly: 0, smoothNewton: true, ...cfg.defaults },
+    defaults: { ...FX.colorDefaults, maxIter: 500, aa: 1, res: 1, power: 2, cr: -0.8, ci: 0.156, animate: false, animR: 0.7885, animSpeed: 0.3, relax: 1, newtonPoly: 0, smoothNewton: true, showOrbit: true, nRoots: 3, roots: null, ...cfg.defaults },
     params: [
       { type: 'buttons', items: [['view', 'Beeld resetten']] },
       ...(cfg.presets ? [{ key: 'preset', type: 'select', label: 'Voorbeelden', options: [['', 'Kies…'], ...cfg.presets.map((p, i) => [String(i), p[0]])] }] : []),
       ...(cfg.extra || []),
       { key: 'maxIter', type: 'range', label: 'Maximum aantal iteraties', min: 10, max: 20000, step: 1, int: true, log: true },
+      { key: 'showOrbit', type: 'check', label: 'Baan onder de muis tonen' },
       ...FX.colorParams,
       { key: 'aa', type: 'select', label: 'Anti-aliasing', options: [[1, 'Uit'], [2, '2×2 monsters'], [3, '3×3 monsters']] },
       { key: 'res', type: 'range', label: 'Resolutie (× schermpixels)', min: 0.25, max: 2, step: 0.25 },
     ],
     create(ctx) {
-      const s = ctx.s, cv = document.createElement('canvas'); ctx.el.append(cv);
+      const s = ctx.s, cv = document.createElement('canvas'), ov = document.createElement('canvas'); ov.className = 'overlay'; ctx.el.append(cv, ov);
       const gl = FX.gl.create(cv), prog = new FX.Prog(gl), P = FX.gl.program(gl, FX.ESC_GLSL);
+      if (!s.roots) s.roots = [[1, 0], [-0.5, 0.866], [-0.5, -0.866], [0.3, 0.3]];
+      let hover = null, dragRoot = -1;
       const view = new FX.View2D(...cfg.view); if (s._view) view.set(...s._view);
       let palTex, palKey = '', W, H, t = 0, dragInset = false;
       const isJ = cfg.type === 0;
@@ -289,19 +152,65 @@ FX.escapeModule = function (cfg) {
       const inset = () => { const d = ctx.dpr(), sz = Math.min(220, ctx.cw() * 0.36) | 0; return { x: 12, y: ctx.ch() - sz - 12, s: sz, d }; };
       const inInset = (x, y) => { if (!isJ || !s.showInset) return false; const r = inset(); return x > r.x && x < r.x + r.s && y > r.y && y < r.y + r.s; };
       const setC = (x, y) => { const r = inset(); s.cr = -0.75 + ((x - r.x) / r.s - 0.5) * 3; s.ci = -((y - r.y) / r.s - 0.5) * 3; ctx.sync(); prog.restart(); };
-      FX.panzoom(cv, {
-        grab(x, y) { dragInset = inInset(x, y); if (dragInset) setC(x, y); return dragInset; },
-        grabMove(x, y) { setC(x, y); },
-        pan(dx, dy) { view.pan(dx, dy, ctx.ch()); changed(); },
-        zoom(f, x, y) { view.zoom(f, x, y, ctx.cw(), ctx.ch()); changed(); },
+      const rootsOn = () => cfg.type >= 4 && +s.newtonPoly === 3;
+      const hitRoot = (x, y) => rootsOn() ? s.roots.findIndex(r => { const q = view.toScreen(r[0], r[1], ctx.cw(), ctx.ch()); return Math.hypot(q[0] - x, q[1] - y) < 14; }) : -1;
+      FX.panzoom(ov, {
+        grab(x, y) { dragRoot = hitRoot(x, y); if (dragRoot >= 0) return true; dragInset = inInset(x, y); if (dragInset) setC(x, y); return dragInset; },
+        grabMove(x, y) { if (dragRoot >= 0) { s.roots[dragRoot] = view.toWorld(x, y, ctx.cw(), ctx.ch()); prog.restart(); overlay(); } else setC(x, y); },
+        grabEnd() { if (dragRoot >= 0) ctx.sync(); dragRoot = -1; },
+        pan(dx, dy) { view.pan(dx, dy, ctx.ch()); changed(); overlay(); },
+        zoom(f, x, y) { view.zoom(f, x, y, ctx.cw(), ctx.ch()); changed(); overlay(); },
+        hover(x, y) { hover = inInset(x, y) ? null : view.toWorld(x, y, ctx.cw(), ctx.ch()); overlay(); },
       });
-      size();
-      const uni = fb => ({ ...FX.colorU(s, palTex), type: cfg.type, maxIter: s.maxIter | 0, aa: fb === prog.prev ? 1 : +s.aa, power: s.power, bail: cfg.type >= 4 ? 0 : Math.max(1e4, 4), relax: s.relax, C: [s.cr, s.ci], newtonPoly: +s.newtonPoly, smoothNewton: s.smoothNewton ? 1 : 0 });
+      ov.addEventListener('pointerleave', () => { hover = null; overlay(); });
+      /* baan van het punt onder de muis (zelfde formule als de shader, in 64-bit) */
+      function orbit(p) {
+        const t = cfg.type, d = s.power, pts = []; let zr, zi, cr, ci;
+        if (t >= 4) { zr = t === 4 ? p[0] : 1; zi = t === 4 ? p[1] : 0; cr = t === 5 ? p[0] : 0; ci = t === 5 ? p[1] : 0; }
+        else if (t === 0) { zr = p[0]; zi = p[1]; cr = s.cr; ci = s.ci; } else { zr = 0; zi = 0; cr = p[0]; ci = t === 1 ? -p[1] : p[1]; }
+        pts.push([zr, zi]);
+        for (let n = 0; n < 150; n++) {
+          if (t >= 4) {
+            let fr, fi, dr, di; const pl = +s.newtonPoly;
+            if (pl === 3) { let Sr = 0, Si = 0; for (const r of s.roots.slice(0, s.nRoots)) { const qr = zr - r[0], qi = zi - r[1], q2 = qr * qr + qi * qi || 1e-30; Sr += qr / q2; Si -= qi / q2; } fr = 1; fi = 0; dr = Sr; di = Si; }
+            else if (pl === 1) { const z2r = zr * zr - zi * zi, z2i = 2 * zr * zi; fr = z2r * zr - z2i * zi - 2 * zr + 2; fi = z2r * zi + z2i * zr - 2 * zi; dr = 3 * z2r - 2; di = 3 * z2i; }
+            else { const r = Math.hypot(zr, zi), a = Math.atan2(zi, zr), rn = Math.pow(r, d - 1); const z1r = rn * Math.cos(a * (d - 1)), z1i = rn * Math.sin(a * (d - 1)); dr = d * z1r; di = d * z1i; fr = z1r * zr - z1i * zi - 1; fi = z1r * zi + z1i * zr; }
+            const q = dr * dr + di * di || 1e-30, sr = (fr * dr + fi * di) / q, si = (fi * dr - fr * di) / q;
+            zr = zr - s.relax * sr + cr; zi = zi - s.relax * si + ci;
+          } else {
+            if (t === 1) { zr = Math.abs(zr); zi = Math.abs(zi); }
+            if (t === 2) zi = -zi;
+            const r = Math.hypot(zr, zi), a = Math.atan2(zi, zr), rn = Math.pow(r, d);
+            const nr = (d === 2 ? zr * zr - zi * zi : rn * Math.cos(a * d)) + cr; zi = (d === 2 ? 2 * zr * zi : rn * Math.sin(a * d)) + ci; zr = nr;
+          }
+          pts.push([zr, t === 1 ? -zi : zi]);
+          if (zr * zr + zi * zi > 1e4 || !isFinite(zr)) break;
+        }
+        return pts;
+      }
+      function overlay() {
+        const x = ov.getContext('2d'), dp = ctx.dpr(), Wc = ctx.cw(), Hc = ctx.ch(); x.setTransform(dp, 0, 0, dp, 0, 0); x.clearRect(0, 0, Wc, Hc);
+        if (s.showOrbit && hover) {
+          const pts = orbit(hover), S = p => view.toScreen(p[0], p[1], Wc, Hc).map(v => Math.max(-1e4, Math.min(1e4, v)));
+          x.strokeStyle = 'rgba(255,255,255,.85)'; x.lineWidth = 1.3; x.beginPath(); pts.forEach((p, i) => i ? x.lineTo(...S(p)) : x.moveTo(...S(p))); x.stroke();
+          x.fillStyle = '#ffcc4d'; pts.slice(0, 60).forEach(p => { const q = S(p); x.beginPath(); x.arc(q[0], q[1], 2.3, 0, 7); x.fill(); });
+          const q0 = S(cfg.type >= 4 && cfg.type === 5 ? [1, 0] : pts[0]); x.fillStyle = '#ff5a5a'; x.beginPath(); x.arc(q0[0], q0[1], 4, 0, 7); x.fill();
+        }
+        if (rootsOn()) s.roots.slice(0, s.nRoots).forEach((r, i) => {
+          const q = view.toScreen(r[0], r[1], Wc, Hc), pd = FX.palData('cyc', s.pal, 256), k = Math.floor((i + .5) / s.nRoots * 255) * 4;
+          x.fillStyle = `rgb(${pd[k]},${pd[k + 1]},${pd[k + 2]})`; x.strokeStyle = '#fff'; x.lineWidth = 2.5; x.beginPath(); x.arc(q[0], q[1], 8, 0, 7); x.fill(); x.stroke();
+        });
+      }
+      size(); overlay();
+      const uni = fb => ({ ...FX.colorU(s, palTex), type: cfg.type, maxIter: s.maxIter | 0, aa: fb === prog.prev ? 1 : +s.aa, power: s.power, bail: cfg.type >= 4 ? 0 : Math.max(1e4, 4), relax: s.relax, C: [s.cr, s.ci], newtonPoly: +s.newtonPoly, smoothNewton: s.smoothNewton ? 1 : 0, nRT: s.nRoots | 0, RT: new Float32Array(s.roots.slice(0, 8).flat().concat(new Array(16).fill(0)).slice(0, 16)) });
       return {
-        resize: size,
+        resize() { size(); overlay(); },
         param(k) {
-          if (k === 'res') { size(); return; }
-          if (k === 'preset') { const p = cfg.presets[+s.preset]; s.preset = ''; if (p) { Object.assign(s, p[1]); if (p[2]) view.set(...p[2]); else view.reset(); changed(); } ctx.sync(); return; }
+          if (k === 'nRoots') while (s.roots.length < s.nRoots) s.roots.push([Math.cos(s.roots.length * 2.4) * 0.9, Math.sin(s.roots.length * 2.4) * 0.9]);
+          if (k === 'showOrbit') { overlay(); return; }
+          if (k === 'newtonPoly' || k === 'nRoots' || k === 'pal') overlay();
+          if (k === 'res') { size(); overlay(); return; }
+          if (k === 'preset') { const p = cfg.presets[+s.preset]; s.preset = ''; if (p) { Object.assign(s, JSON.parse(JSON.stringify(p[1]))); if (p[2]) view.set(...p[2]); else view.reset(); changed(); overlay(); } ctx.sync(); return; }
           prog.restart();
         },
         action(a) { if (a === 'view') { view.reset(); changed(); } },
@@ -379,14 +288,16 @@ FX.escapeModule({
   blurb: 'Newtons methode om nulpunten van een veelterm te vinden. De kleur is het nulpunt waar je uitkomt, de helderheid hoeveel stappen dat kost.',
   info: `<p>Newtons methode: z ← z − a·f(z)/f′(z). Begin je dicht bij een nulpunt, dan vind je dat nulpunt. Maar op de grenzen tussen de gebieden ontmoeten <b>alle</b> kleuren elkaar tegelijk: tussen rood en blauw ligt altijd ook groen. Dat dwingt een oneindig fijne structuur af.</p>
   <p>Met de ontspanningsfactor a ≠ 1 veranderen de vormen sterk. Bij z³ − 2z + 2 zijn er zwarte gebieden: beginwaarden die eindeloos heen en weer springen tussen 0 en 1. In <b>Nova</b>-modus is z₀ = 1 en wordt de pixel bij elke stap opgeteld. Dan krijg je Mandelbrot-achtige vormen.</p>`,
-  defaults: { power: 3, pal: 'regenboog', dens: 1, maxIter: 100 },
+  defaults: { power: 3, pal: 'regenboog', dens: 1, maxIter: 100, newtonPoly: 3 },
   extra: [
-    { key: 'newtonPoly', type: 'select', label: 'Veelterm f(z)', options: [[0, 'z^d − 1'], [1, 'z³ − 2z + 2 (met cyclus)'], [2, 'z⁸ + 15z⁴ − 16']] },
+    { key: 'newtonPoly', type: 'select', label: 'Veelterm f(z)', options: [[3, 'Eigen nulpunten (versleepbaar)'], [0, 'z^d − 1'], [1, 'z³ − 2z + 2 (met cyclus)'], [2, 'z⁸ + 15z⁴ − 16']] },
+    { key: 'nRoots', type: 'range', label: 'Aantal nulpunten', min: 2, max: 8, step: 1, int: true, show: s => +s.newtonPoly === 3 },
+    { type: 'note', label: 'Sleep de gekleurde rondjes om de nulpunten te verplaatsen. De kleur van een gebied is het nulpunt waar Newton naartoe loopt.', show: s => +s.newtonPoly === 3 },
     { key: 'power', type: 'range', label: 'Macht d', min: 2, max: 12, step: 0.01, show: s => +s.newtonPoly === 0 },
     { key: 'relax', type: 'range', label: 'Ontspanningsfactor a', min: 0.1, max: 2.5, step: 0.001 },
     { key: 'smoothNewton', type: 'check', label: 'Gladde schaduw' },
   ],
-  presets: [['Klassiek z³ − 1', { newtonPoly: 0, power: 3, relax: 1 }], ['Vijf armen', { newtonPoly: 0, power: 5, relax: 1 }], ['Met zwarte cyclus', { newtonPoly: 1, relax: 1 }], ['Ontspannen a = 1.6', { newtonPoly: 0, power: 3, relax: 1.6 }], ['Achthoek', { newtonPoly: 2, relax: 1 }]],
+  presets: [['Eigen nulpunten', { newtonPoly: 3, nRoots: 3, relax: 1, roots: [[1, 0], [-0.5, 0.866], [-0.5, -0.866], [0.3, 0.3], [-0.8, 0.2], [0.5, -0.7], [0, 1.2], [-1.2, -0.6]] }], ['Klassiek z³ − 1', { newtonPoly: 0, power: 3, relax: 1 }], ['Vijf armen', { newtonPoly: 0, power: 5, relax: 1 }], ['Met zwarte cyclus', { newtonPoly: 1, relax: 1 }], ['Ontspannen a = 1.6', { newtonPoly: 0, power: 3, relax: 1.6 }], ['Achthoek', { newtonPoly: 2, relax: 1 }]],
 });
 FX.escapeModule({
   id: 'nova', type: 5, name: 'Nova-fractal', view: [-0.35, 0, 1.2],

@@ -13,7 +13,7 @@
 <body>
 <div id="app">
   <nav id="side" aria-label="Fractals">
-    <div class="brand"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 3 29 26H3Z M16 3 9.5 14.5 22.5 14.5Z M9.5 14.5 3 26 16 26Z M22.5 14.5 16 26 29 26Z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg><span>Fractalverkenner</span></div>
+    <a class="brand" href="#start" title="Naar de startpagina"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 3 29 26H3Z M16 3 9.5 14.5 22.5 14.5Z M9.5 14.5 3 26 16 26Z M22.5 14.5 16 26 29 26Z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg><span>Fractalverkenner</span></a>
     <div id="nav"></div>
     <p class="foot">Alles rekent live in je browser. Je instellingen worden per weergave onthouden.</p>
   </nav>
@@ -23,12 +23,14 @@
       <button id="btn-menu" type="button" class="m-only">Menu</button>
       <button id="btn-hide" type="button" title="Panelen verbergen (H)">Panelen</button>
       <button id="btn-shot" type="button" title="Afbeelding kopiëren">Kopieer beeld</button>
-      <button id="btn-full" type="button" title="Volledig scherm">Volledig scherm</button>
+      <button id="btn-full" type="button" title="Volledig scherm (F)">Volledig scherm</button>
+      <button id="btn-help" type="button" title="Sneltoetsen (?)" aria-label="Sneltoetsen">?</button>
     </div>
     <div id="status" role="status"></div>
     <div id="err" hidden></div>
     <div id="toast" hidden></div>
   </main>
+  <div id="help" hidden role="dialog" aria-label="Sneltoetsen"><div class="box"><button class="close" type="button" aria-label="Sluiten">×</button><h2>Sneltoetsen en muis</h2><div class="kl"></div></div></div>
   <aside id="panel">
     <header>
       <p id="group"></p>
@@ -39,7 +41,7 @@
     <div id="params"></div>
     <div class="pfoot">
       <button id="btn-reset" type="button">Alle instellingen terug naar standaard</button>
-      <p class="note">Muis: slepen = verschuiven of draaien, scrollen = zoomen, klikken = kiezen. Toetsen: spatie = pauze, R = beeld resetten, H = panelen verbergen.</p>
+      <p class="note">Muis: slepen = verschuiven of draaien, scrollen = zoomen, klikken = kiezen. Toetsen: spatie = pauze, R = beeld resetten, H = panelen verbergen, [ ] = vorige/volgende, ? = alle sneltoetsen.</p>
     </div>
   </aside>
 </div>

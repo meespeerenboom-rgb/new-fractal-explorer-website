@@ -17,4 +17,5 @@ Dit voegt `src/` samen tot één zelfstandig bestand, `dist/index.html`. Open da
 - `src/index.html` en `src/style.css`: de pagina en de opmaak
 - `src/core.js`: WebGL-hulpmiddelen, paletten, het instellingenpaneel en pan/zoom
 - `src/app.js`: navigatie, opslaan van instellingen en de animatielus
-- `src/m_*.js`: één bestand per groep fractals
+- `src/m_*.js`: één bestand per groep fractals (`m_mandel.js` is de Mandelbrot met diepe zoom: perturbatie, BLA en BigInt-referentiebaan)
+- `src/thumbs.json`: voorbeeldplaatjes voor de startpagina; maak ze opnieuw met `node tools/thumbs.js` (na `python3 build.py`, vereist Playwright met Chromium)

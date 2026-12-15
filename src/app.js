@@ -1,4 +1,5 @@
 /* ======================= App: indeling, navigatie, lus ======================= */
+/*THUMBS*/
 {
   const $ = s => document.querySelector(s);
   const nav = $('#nav'), view = $('#view'), params = $('#params'), status = $('#status'), err = $('#err');
@@ -11,7 +12,36 @@
     'Meetkundige fractals': 'Kopieën van zichzelf',
     '3D-fractals': 'Fractals in de ruimte',
   };
-  nav.innerHTML = GROUPS.map(g => `<section><h2>${g}</h2><p>${NOTE[g]}</p><ul>${FX.modules.filter(m => m.group === g).map(m => `<li><a href="#${m.id}" data-id="${m.id}">${m.name}</a></li>`).join('')}</ul></section>`).join('');
+  nav.innerHTML = `<a href="#start" class="home-link" data-id="start">Startpagina en overzicht</a><input id="find" type="search" placeholder="Zoek een fractal…  ( / )" aria-label="Zoek een fractal" autocomplete="off">` +
+    GROUPS.map(g => `<section><h2>${g}</h2><p>${NOTE[g]}</p><ul>${FX.modules.filter(m => m.group === g).map(m => `<li><a href="#${m.id}" data-id="${m.id}">${m.name}</a></li>`).join('')}</ul></section>`).join('') + `<p id="find-none" hidden>Niets gevonden.</p>`;
+  const ORDER = GROUPS.flatMap(g => FX.modules.filter(m => m.group === g));
+  const norm = t => t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  const find = $('#find');
+  find.addEventListener('input', () => {
+    const q = norm(find.value.trim()); let any = 0;
+    nav.querySelectorAll('section').forEach(sec => { let n = 0;
+      sec.querySelectorAll('li').forEach(li => { const m = FX.modules.find(m => m.id === li.firstChild.dataset.id), hit = !q || norm(m.name + ' ' + m.blurb + ' ' + m.group + ' ' + (m.keywords || '')).includes(q); li.hidden = !hit; n += hit; });
+      sec.hidden = !n; any += n; });
+    $('#find-none').hidden = !!any;
+  });
+  find.addEventListener('keydown', e => { if (e.key === 'Enter') { const a = nav.querySelector('li:not([hidden]) a'); if (a) { location.hash = a.getAttribute('href'); find.blur(); } } if (e.key === 'Escape') { find.value = ''; find.dispatchEvent(new Event('input')); find.blur(); } });
+
+  /* startpagina */
+  const VIDEOS = [
+    ['Drew\'s Campfire', 'Pushing Simulations to the LIMIT', 'Vier miljoen dubbele slingers als één beeld, met afbeeldingen op de hoeken.', 'dubbele-slinger'],
+    ['2swap', 'Double Pendulums are Chaoticn\'t', 'Eilanden van orde, periodieke banen en de vraag "wanneer slaat hij om?".', 'dubbele-slinger'],
+    ['Chaos, fractals en natuurkunde', 'De magnetische slinger', 'Bij welke magneet komt de slinger tot rust? De grenzen zijn een fractal.', 'magnetische-slinger'],
+  ];
+  function home() {
+    const T = FX.THUMBS || {};
+    const card = m => `<a class="card" href="#${m.id}"><span class="thumb" style="${T[m.id] ? `background-image:url(${T[m.id]})` : ''}"></span><span class="cbody"><b>${m.name}</b><span>${m.blurb}</span></span></a>`;
+    return `<div class="home"><header class="hero"><p class="kicker">Fractalverkenner</p><h1>Chaos en fractals, live in je browser</h1>
+      <p class="lede">Elke weergave rekent op je eigen GPU. Sleep, zoom en verander alle instellingen. Rechts staat steeds uitgelegd wat je ziet en hoe het ontstaat.</p>
+      <div class="vids">${VIDEOS.map(v => `<a class="vid" href="#${v[3]}"><small>${v[0]}</small><b>${v[1]}</b><span>${v[2]}</span></a>`).join('')}</div></header>
+      ${GROUPS.map(g => `<section><h2>${g}</h2><p>${NOTE[g]}</p><div class="cards">${FX.modules.filter(m => m.group === g).map(card).join('')}</div></section>`).join('')}
+      <section class="keys"><h2>Bediening</h2>${KEYS}</section></div>`;
+  }
+  const KEYS = `<dl class="keylist"><dt>Slepen</dt><dd>verschuiven of draaien</dd><dt>Scrollen / knijpen</dt><dd>zoomen</dd><dt>Spatie</dt><dd>pauze / verder</dd><dt>R</dt><dd>beeld resetten</dd><dt>H</dt><dd>panelen verbergen</dd><dt>F</dt><dd>volledig scherm</dd><dt>[ en ]</dt><dd>vorige / volgende weergave</dd><dt>/</dt><dd>zoeken</dd><dt>?</dt><dd>deze hulp</dd></dl>`;
 
   const store = {
     get(id) { try { return JSON.parse(localStorage.getItem('fx1:' + id) || 'null'); } catch (e) { return null; } },
@@ -41,9 +71,15 @@
   function showErr(e) { console.error(e); err.hidden = false; err.textContent = e.message || String(e); }
 
   function open(id) {
-    const m = FX.modules.find(m => m.id === id) || FX.modules[0];
     if (cur && inst) { try { inst.destroy(); } catch (e) { } store.set(cur.id, s); }
     inst = null; view.innerHTML = ''; err.hidden = true; statusText = '';
+    if (id === 'start' || !id) {
+      cur = null; document.body.classList.add('at-home'); view.innerHTML = home(); view.scrollTop = 0;
+      nav.querySelectorAll('a').forEach(a => a.toggleAttribute('aria-current', a.dataset.id === 'start'));
+      document.title = 'Fractalverkenner'; document.body.classList.remove('nav-open'); return;
+    }
+    document.body.classList.remove('at-home');
+    const m = FX.modules.find(m => m.id === id) || FX.modules[0];
     cur = m;
     const saved = store.get(m.id);
     s = { ...structuredClone(m.defaults), ...(saved || {}) };
@@ -55,15 +91,16 @@
     try { inst = m.create(ctx); panel.sync(); } catch (e) { showErr(e); }
     document.body.classList.remove('nav-open');
   }
-  function route() { open((location.hash || '#dubbele-slinger').slice(1)); }
+  function route() { open((location.hash || '#start').slice(1)); }
   window.addEventListener('hashchange', route);
 
+  $('#btn-help').addEventListener('click', () => help.hidden = false);
   $('#btn-reset').addEventListener('click', () => { if (!cur) return; store.set(cur.id, null); try { localStorage.removeItem('fx1:' + cur.id); } catch (e) { } s = null; const id = cur.id; inst && inst.destroy(); inst = null; cur = null; open(id); toast('Alle instellingen van deze weergave staan weer op standaard'); });
   $('#btn-hide').addEventListener('click', () => { document.body.classList.toggle('bare'); });
   $('#btn-full').addEventListener('click', () => { const a = $('#app'); (document.fullscreenElement ? document.exitFullscreen() : a.requestFullscreen?.())?.catch?.(() => toast('Volledig scherm is hier niet toegestaan')); });
   $('#btn-menu').addEventListener('click', () => document.body.classList.toggle('nav-open'));
   $('#btn-shot').addEventListener('click', async () => {
-    const c = view.querySelector('canvas'); if (!c) return;
+    const c = view.querySelector('canvas'); if (!c || !cur) return;
     try {
       inst && inst.frame && inst.frame(0); /* opnieuw tekenen zodat de buffer gevuld is */
       const blob = await new Promise(r => c.toBlob(r, 'image/png'));
@@ -71,8 +108,17 @@
       toast('Afbeelding gekopieerd naar het klembord');
     } catch (e) { toast('Kopiëren van de afbeelding lukt niet in deze browser'); }
   });
+  const help = $('#help');
+  help.querySelector('.kl').innerHTML = KEYS;
+  help.addEventListener('click', e => { if (e.target === help || e.target.closest('.close')) help.hidden = true; });
   document.addEventListener('keydown', e => {
-    if (e.target.closest('input,textarea,select')) return;
+    if (e.key === 'Escape') { help.hidden = true; document.body.classList.remove('nav-open'); }
+    if (e.target.closest('input,textarea,select') || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.key === '?') { help.hidden = !help.hidden; return; }
+    if (e.key === '/') { e.preventDefault(); document.body.classList.add('nav-open'); find.focus(); find.select(); return; }
+    if (e.key === '[' || e.key === ']') { const i = cur ? ORDER.indexOf(cur) : -1, n = ORDER.length; location.hash = '#' + ORDER[((e.key === ']' ? i + 1 : i - 1) + n) % n].id; return; }
+    if ((e.key === 'f' || e.key === 'F') && cur) { $('#btn-full').click(); return; }
+    if (!cur) return;
     if (e.key === ' ' && inst && inst.action) { e.preventDefault(); inst.action('toggle'); panel.sync(); }
     if (e.key === 'h' || e.key === 'H') document.body.classList.toggle('bare');
     if ((e.key === 'r' || e.key === 'R') && inst && inst.action) inst.action('view');

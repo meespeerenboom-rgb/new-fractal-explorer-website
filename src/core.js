@@ -114,6 +114,8 @@ FX.gl = {
   lose(gl) { try { gl.getExtension('WEBGL_lose_context')?.loseContext(); } catch (e) { } }
 };
 
+/* kleur uit tint, verzadiging, helderheid (0..1) als [r, g, b] in 0..255 */
+FX.hsvArr = (h, s, v) => { const f = n => { const k = (n + h * 6) % 6; return v - v * s * Math.max(0, Math.min(k, 4 - k, 1)); }; return [f(5) * 255, f(3) * 255, f(1) * 255]; };
 /* ---------------- Paletten ---------------- */
 const hx = h => { h = h.replace('#', ''); if (h.length === 3) h = h.split('').map(c => c + c).join(''); return [0, 2, 4].map(i => parseInt(h.substr(i, 2), 16)); };
 FX.palettes = {

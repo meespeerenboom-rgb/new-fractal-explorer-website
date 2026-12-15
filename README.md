@@ -1,1 +1,20 @@
-# new-fractal-explorer-website
+# Fractalverkenner
+
+Een interactieve website om fractals en chaotische systemen te verkennen: de dubbele-slingerfractal, de slingerzwerm, de magnetische slinger, het bifurcatiediagram, de Lyapunov-fractal, vreemde attractoren, Mandelbrot met diepe zoom, Julia, Burning Ship, Newton, Nova, de Buddhabrot, IFS, L-systemen en 3D-fractals (Mandelbulb, Mandelbox, Menger-spons).
+
+Alles draait in de browser met WebGL2. Er is geen server of installatie nodig.
+
+## Bouwen
+
+```bash
+python3 build.py
+```
+
+Dit voegt `src/` samen tot één zelfstandig bestand, `dist/index.html`. Open dat bestand in een browser met WebGL2.
+
+## Opbouw
+
+- `src/index.html` en `src/style.css`: de pagina en de opmaak
+- `src/core.js`: WebGL-hulpmiddelen, paletten, het instellingenpaneel en pan/zoom
+- `src/app.js`: navigatie, opslaan van instellingen en de animatielus
+- `src/m_*.js`: één bestand per groep fractals

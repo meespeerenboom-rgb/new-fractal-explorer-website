@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fractalverkenner</title>
+<meta name="claude:search" content="Interactieve fractalverkenner in het Nederlands met GPU-simulaties: de dubbele-slingerfractal en chaoskaart, magnetische slinger, Mandelbrot met diepe zoom, Julia, Newton, Lyapunov, bifurcatiediagram, Lorenz-attractor, chaosspel, L-systemen en Mandelbulb. Je zoomt, versleept en past alle parameters aan op een donker canvas met een zijbalk per soort. Lijkt op Ultra Fractal of een chaos-simulatielab.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>/*CSS*/</style>
+</head>
+<body>
+<div id="app">
+  <nav id="side" aria-label="Fractals">
+    <div class="brand"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 3 29 26H3Z M16 3 9.5 14.5 22.5 14.5Z M9.5 14.5 3 26 16 26Z M22.5 14.5 16 26 29 26Z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg><span>Fractalverkenner</span></div>
+    <div id="nav"></div>
+    <p class="foot">Alles rekent live in je browser. Je instellingen worden per weergave onthouden.</p>
+  </nav>
+  <main id="stage">
+    <div id="view"></div>
+    <div id="tools">
+      <button id="btn-menu" type="button" class="m-only">Menu</button>
+      <button id="btn-hide" type="button" title="Panelen verbergen (H)">Panelen</button>
+      <button id="btn-shot" type="button" title="Afbeelding kopiëren">Kopieer beeld</button>
+      <button id="btn-full" type="button" title="Volledig scherm">Volledig scherm</button>
+    </div>
+    <div id="status" role="status"></div>
+    <div id="err" hidden></div>
+    <div id="toast" hidden></div>
+  </main>
+  <aside id="panel">
+    <header>
+      <p id="group"></p>
+      <h1 id="name"></h1>
+      <p id="blurb"></p>
+    </header>
+    <details id="about" open><summary>Hoe werkt het?</summary><div id="info"></div></details>
+    <div id="params"></div>
+    <div class="pfoot">
+      <button id="btn-reset" type="button">Alle instellingen terug naar standaard</button>
+      <p class="note">Muis: slepen = verschuiven of draaien, scrollen = zoomen, klikken = kiezen. Toetsen: spatie = pauze, R = beeld resetten, H = panelen verbergen.</p>
+    </div>
+  </aside>
+</div>
+<script>/*JS*/</script>
+</body>
+</html>

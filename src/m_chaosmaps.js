@@ -13,7 +13,7 @@ FX.register({
   <p>De afstanden tussen opeenvolgende splitsingen worden telkens ongeveer <b>δ = 4.6692…</b> keer kleiner: de constante van Feigenbaum. Die waarde is <i>universeel</i>. Kies de sinusafbeelding en je vindt hetzelfde getal. Na r∞ ≈ 3.5699 begint de chaos, met daarin "vensters" van orde, zoals het periode-3-venster bij r ≈ 3.83.</p>
   <p>Zoom in op een stuk chaos en je ziet een kleine kopie van het hele diagram: het is zelf een fractal. De logistische afbeelding is via c = r/2 − r²/4 precies de reële as van de Mandelbrotverzameling. Daarom horen de knoppen van Mandelbrot bij deze splitsingen.</p>
   <p>Onder het diagram staat de <b>Lyapunov-exponent</b> λ(r): onder 0 (blauw) is het gedrag voorspelbaar, boven 0 (rood) chaotisch. Klik in het diagram voor een webdiagram (cobweb) van die r.</p>`,
-  defaults: { map: 'logistic', alpha: 6.2, warm: 1000, samples: 3000, pal: 'wit', gamma: 0.6, exposure: 1, showFeig: true, showLyap: true, cobR: 3.7, view: null },
+  defaults: { map: 'logistic', alpha: 6.2, warm: 1000, samples: 3000, pal: 'wit', gamma: 1.1, exposure: 8, showFeig: true, showLyap: true, cobR: 3.7, view: null },
   params: [
     { type: 'buttons', items: [['view', 'Beeld resetten'], ['win3', 'Naar periode-3-venster'], ['self', 'Zelfgelijkenis']] },
     { key: 'map', type: 'select', label: 'Afbeelding', options: Object.entries(FX.MAPS).map(([k, v]) => [k, v.name]) },
@@ -33,13 +33,13 @@ FX.register({
     const x = cv.getContext('2d');
     const slot = ctx.slot('cob'); slot.innerHTML = `<canvas class="insp" width="560" height="560"></canvas><p class="note" id="cob-ro"></p>`;
     const cc = slot.querySelector('canvas'), cx = cc.getContext('2d'), cro = slot.querySelector('#cob-ro');
-    let M = FX.MAPS[s.map], v = s.view || M.view.slice(), den, W, H, PH, LH, col = 0, pass = 0, lyap, rand = FX.rng(7);
+    let M = FX.MAPS[s.map], v = s.view || M.view.slice(), den, W, H, PH, LH, col = 0, pass = 0, lyap, rand = FX.rng(7), dirty = true;
     function size() {
       const r = ctx.size(1); W = r.w; H = r.h; cv.width = W; cv.height = H;
       LH = s.showLyap ? Math.round(H * 0.2) : 0; PH = H - LH;
       den = new FX.Density(W, PH); lyap = new Float32Array(W).fill(NaN); restart();
     }
-    function restart() { den.clear(); col = 0; pass = 0; lyap.fill(NaN); s.view = v; }
+    function restart() { dirty = true; den.clear(); col = 0; pass = 0; lyap.fill(NaN); s.view = v; }
     const rAt = px => v[0] + (px / W) * (v[1] - v[0]);
     function work(budget) {
       const t0 = performance.now(), f = M.f, df = M.df, a = s.alpha, per = Math.max(50, Math.min(s.samples, 4000));
@@ -99,13 +99,13 @@ FX.register({
       click(px) { s.cobR = rAt(px * ctx.dpr()); cobweb(); },
     });
     size(); cobweb();
-    let fr = 0;
+    let drawn = 0, cost = 0;
     return {
       resize: size,
       param(k) {
         if (k === 'map') { M = FX.MAPS[s.map]; v = M.view.slice(); s.cobR = (v[0] + v[1]) / 2 + (v[1] - v[0]) * 0.3; cobweb(); }
         if (k === 'showLyap') { size(); return; }
-        if (['pal', 'gamma', 'exposure', 'showFeig'].includes(k)) return;
+        if (['pal', 'gamma', 'exposure', 'showFeig'].includes(k)) { dirty = true; return; }
         if (k === 'alpha') cobweb();
         restart();
       },
@@ -117,11 +117,12 @@ FX.register({
         restart(); cobweb();
       },
       frame() {
-        work(14);
-        if (++fr % 3 === 0 || pass === 0) draw();
+        const per = Math.max(50, Math.min(s.samples, 4000)), was = pass * per >= s.samples, t0 = performance.now(); work(7);
+        if (dirty || (!was && (pass * per >= s.samples || t0 - drawn > Math.max(50, 8 * cost)))) { const a = performance.now(); draw(); drawn = performance.now(); cost = drawn - a; dirty = false; }
         const done = Math.min(1, (pass * Math.min(s.samples, 4000) + col / W * Math.min(s.samples, 4000)) / s.samples);
         ctx.status(`${M.rl} ∈ [${FX.fmt(v[0])}, ${FX.fmt(v[1])}] · x ∈ [${FX.fmt(v[2])}, ${FX.fmt(v[3])}]${done < 1 ? ' · ' + Math.round(done * 100) + '%' : ''}`);
       },
+      idle: () => !dirty && pass * Math.max(50, Math.min(s.samples, 4000)) >= s.samples,
       destroy() { }
     };
   }
@@ -183,11 +184,12 @@ void main(){ vec3 acc=vec3(0.); vec2 dp=vec2(dFdx(uv.x),dFdy(uv.y))*2.*view.zw;
         let q = (s.seq || 'AB').toUpperCase().replace(/[^AB]/g, '').slice(0, 64); if (!q) q = 'AB';
         const S = new Float32Array(64); [...q].forEach((c, i) => S[i] = c === 'B' ? 1 : 0);
         const v = view.vec(ctx.cw(), ctx.ch());
-        prog.step(fb => P.use().set({ S, L: q.length, N: s.N | 0, warm: s.warm | 0, aa: fb === prog.prev ? 1 : +s.aa, x0: s.x0, contrast: s.contrast, pc: hex(s.posCol), nc: hex(s.negCol), view: v }).draw(fb), dt * 1000);
+        prog.step(fb => P.use().set({ S, L: q.length, N: s.N | 0, warm: s.warm | 0, aa: fb === prog.prev ? 1 : +s.aa, x0: s.x0, contrast: s.contrast, pc: hex(s.posCol), nc: hex(s.negCol), view: v }).draw(fb));
         prog.show();
         const pr = prog.progress();
         ctx.status(`patroon ${q} · a ∈ [${FX.fmt(v[0] - v[2])}, ${FX.fmt(v[0] + v[2])}] · b ∈ [${FX.fmt(v[1] - v[3])}, ${FX.fmt(v[1] + v[3])}]${pr < 1 ? ' · rendert ' + Math.round(pr * 100) + '%' : ''}`);
       },
+      idle: () => prog.done,
       destroy() { FX.gl.lose(gl); }
     };
   }

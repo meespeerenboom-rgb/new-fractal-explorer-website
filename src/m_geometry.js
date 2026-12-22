@@ -45,7 +45,8 @@ FX.register({
   create(ctx) {
     const s = ctx.s, cv = document.createElement('canvas'), ov = document.createElement('canvas'); ov.className = 'overlay'; ctx.el.append(cv, ov);
     const x = cv.getContext('2d'), o = ov.getContext('2d');
-    let den, W, H, view = new FX.View2D(0, 0, 1), maps = [], cum = [], cols = [], P = [0, 0], prev = -1, total = 0, fr = 0, box = [0, 0, 1, 1], log = [], last = null, acc = 0, grab = null, redraw = false, col = [1, 1, 1];
+    const cloud = new FX.Cloud(ctx, x);
+    let W, H, view = new FX.View2D(0, 0, 1), maps = [], cum = [], cols = [], P = [0, 0], prev = -1, total = 0, fr = 0, box = [0, 0, 1, 1], log = [], last = null, acc = 0, grab = null, redraw = false, col = [1, 1, 1];
     const corners = () => { const n = s.n | 0; return s.pts && s.pts.length === n ? s.pts : Array.from({ length: n }, (_, i) => { const a = Math.PI / 2 + i * 2 * Math.PI / n; return [Math.cos(a), Math.sin(a)]; }); };
     const apply = (m, a, b) => [m[0] * a + m[1] * b + m[4], m[2] * a + m[3] * b + m[5]];
     function parse() {
@@ -78,8 +79,12 @@ FX.register({
       }
       return 0;
     }
-    function restart() { if (den) den.clear(); total = 0; prev = -1; log = []; last = null; acc = 0; P = s.kind === 'game' ? [.15, .1] : [box[0] * .5 + box[2] * .5, box[1] * .5 + box[3] * .5]; redraw = true; }
-    function size() { const r = ctx.size(1); W = r.w; H = r.h; cv.width = ov.width = W; cv.height = ov.height = H; den = new FX.Density(W, H); }
+    function restart() {
+      const u = view.upp(H), kl = s.mode === 'kleur';
+      if (s.play === 'stap') cloud.clear();
+      else cloud.set({ kind: 'ifs', W, H, u, x0: view.cx - W / 2 * u, y0: view.cy + H / 2 * u, maps, cum, cols, n: s.n | 0, rule: s.rule, game: s.kind === 'game', mode: s.mode, start: s.kind === 'game' ? [.15, .1] : [box[0] * .5 + box[2] * .5, box[1] * .5 + box[3] * .5], ch: kl ? [0, 1, 2, 3] : [0], cap: 300 * W * H });
+      total = 0; prev = -1; log = []; last = null; acc = 0; P = s.kind === 'game' ? [.15, .1] : [box[0] * .5 + box[2] * .5, box[1] * .5 + box[3] * .5]; redraw = true; }
+    function size() { const r = ctx.size(1); W = r.w; H = r.h; cv.width = ov.width = W; cv.height = ov.height = H; }
     const sc = q => view.toScreen(q[0], q[1], ctx.cw(), ctx.ch());
 
     /* ---------- grepen: hoeken van het spel, of kaders (oorsprong + twee assen) van elke kopie ---------- */
@@ -163,25 +168,11 @@ FX.register({
           if (redraw) { x.fillStyle = '#000'; x.fillRect(0, 0, W, H); log.forEach(dot); redraw = false; }
           overlay(); ctx.status(`${total.toLocaleString('nl')} sprongen · ${last ? (s.kind === 'game' ? 'naar hoek ' : 'met kopie ') + (last.k + 1) : ''}`); return;
         }
-        if (s.running || total < 2e5) {
-          const n = den.n, c = den.c, u = view.upp(H), x0 = view.cx - W / 2 * u, y0 = view.cy + H / 2 * u, useCol = s.mode === 'kleur', t0 = performance.now(); let [px, py] = P, cnt = 0, pv = prev, [cr, cg, cb] = col;
-          while (performance.now() - t0 < 12) {
-            for (let i = 0; i < 20000; i++) {
-              const k = pick(Math.random(), pv, false), m = maps[k], nx = m[0] * px + m[1] * py + m[4], ny = m[2] * px + m[3] * py + m[5]; px = nx; py = ny; pv = k;
-              const q = cols[k]; cr = (cr + q[0]) * 0.5; cg = (cg + q[1]) * 0.5; cb = (cb + q[2]) * 0.5;
-              if (total + cnt + i < 30) continue;
-              const ix = Math.floor((px - x0) / u), iy = Math.floor((y0 - py) / u);
-              if (ix >= 0 && iy >= 0 && ix < W && iy < H) { const j = iy * W + ix; n[j]++; if (useCol) { c[j * 3] += cr; c[j * 3 + 1] += cg; c[j * 3 + 2] += cb; } }
-            }
-            cnt += 20000;
-          }
-          if (!isFinite(px) || Math.abs(px) > 1e9) { px = py = 0; }
-          P = [px, py]; prev = pv; col = [cr, cg, cb]; total += cnt; redraw = true;
-        }
-        if (++fr % 4 === 0 || total < 1.5e6) { den.render(x, { palette: s.pal, gamma: s.gamma, exposure: s.exposure, mode: s.mode }); }
+        cloud.style({ pal: s.pal, gamma: s.gamma, exposure: s.exposure, mode: s.mode }); cloud.flush(!!s.running); total = cloud.total;
         overlay(); ctx.status(`${(total / 1e6).toFixed(1).replace('.', ',')} miljoen sprongen · ${maps.length} ${s.kind === 'game' ? 'doelen' : 'kopieën'}`);
       },
-      destroy() { }
+      idle: () => s.play === 'stap' ? !s.running && !redraw : cloud.idle(),
+      destroy() { cloud.destroy(); }
     };
   }
 });
@@ -306,6 +297,7 @@ FX.register({
         if (dirty) { draw(); dirty = false; }
         ctx.status(info);
       },
+      idle: () => !playing && !dirty,
       destroy() { }
     };
   }

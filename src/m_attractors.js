@@ -36,7 +36,7 @@ FX.orbitCam = function (el, cam, onChange) {
 };
 
 FX.register({
-  id: 'attractor-3d', group: 'Vreemde attractoren', name: 'Lorenz en andere 3D-attractoren',
+  autoRes: true, id: 'attractor-3d', group: 'Vreemde attractoren', name: 'Lorenz en andere 3D-attractoren',
   blurb: 'Honderdduizenden deeltjes volgen dezelfde differentiaalvergelijking. Begin ze als één klein wolkje en zie hoe het vlindereffect ze over de hele attractor uitsmeert.',
   info: `<p>Een <b>vreemde attractor</b> is een vorm waar een chaotisch systeem naartoe getrokken wordt, maar waarop het nooit tot rust komt en zich nooit precies herhaalt. Zijn dimensie is niet geheel: de Lorenz-attractor heeft dimensie ≈ 2.06. Het is dus een fractal.</p>
   <p>Edward Lorenz vond hem in 1963 in een sterk vereenvoudigd weermodel. Twee bijna gelijke beginpunten lopen al snel ver uit elkaar: het <b>vlindereffect</b>. Bij "klein wolkje" beginnen alle deeltjes binnen een piepklein bolletje. Hun kleur hoort bij hun startplek, dus kun je volgen hoe het wolkje wordt uitgerekt, gevouwen en over de hele attractor verspreid.</p>
@@ -102,7 +102,7 @@ void main(){ gl_Position=M*vec4(pos.xyz,1.); col=texture(pal,vec2((colorMode==0?
 precision highp float; in vec3 col; uniform float bright; out vec4 o; void main(){ o=vec4(col*bright*.05,1.); }`, LVS);
     const fadeP = FX.gl.program(gl, FX.GLSL_HEAD + `uniform sampler2D T; uniform float k; out vec4 o; void main(){ o=texture(T,uv)*k; }`);
     const tone = FX.gl.program(gl, FX.GLSL_HEAD + `uniform sampler2D T; out vec4 o; void main(){ vec3 c=texture(T,uv).rgb; o=vec4(pow(1.-exp(-c),vec3(1./1.6)),1.); }`);
-    let pp, side, acc, W, H, palTex, palKey = '', lineBuf = null, lineCount = 0;
+    let pp, side, acc, W, H, palTex, palKey = '', lineBuf = null, lineCount = 0, calm = 0;
     const cam = { yaw: 0.6, pitch: 0.25, dist: 2.6, min: 0.2, max: 20 };
     let camMoved = true;
     FX.orbitCam(cv, cam, () => camMoved = true);
@@ -126,14 +126,30 @@ precision highp float; in vec3 col; uniform float bright; out vec4 o; void main(
       gl.bindTexture(gl.TEXTURE_2D, pp.a.texs[0]); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, side, side, gl.RGBA, gl.FLOAT, d);
       clearAcc();
     }
+    /* de baan groeit in hapjes, zodat een schuifje nooit blijft haken */
+    let line = null, lineN = 0;
     function buildLine() {
-      const N = s.mode === 'line' ? s.lineN | 0 : 150000, d = new Float32Array(N * 4), p = S.p.map((_, i) => s['p' + i]);
-      let v = onAttractor(), mx = 1e-9; const sp = new Float32Array(N);
-      for (let i = 0; i < N; i++) { v = rk(v, p, S.dt); if (!isFinite(v[0])) v = S.start.slice(); d.set(v, i * 4); sp[i] = Math.hypot(...S.f(v, p)); if (sp[i] > mx) mx = sp[i]; }
-      for (let i = 0; i < N; i++) d[i * 4 + 3] = s.color === 'index' ? i / N : sp[i] / mx;
+      const N = s.mode === 'line' ? s.lineN | 0 : 150000, p = S.p.map((_, i) => s['p' + i]);
       if (!lineBuf) lineBuf = gl.createBuffer();
-      gl.bindBuffer(gl.ARRAY_BUFFER, lineBuf); gl.bufferData(gl.ARRAY_BUFFER, d, gl.STATIC_DRAW); lineCount = N;
-      clearAcc();
+      gl.bindBuffer(gl.ARRAY_BUFFER, lineBuf); if (N !== lineN) { gl.bufferData(gl.ARRAY_BUFFER, N * 16, gl.DYNAMIC_DRAW); lineN = N; }
+      let v = onAttractor(), w = v, mx = 1e-9; for (let i = 0; i < 1500; i++) { w = rk(w, p, S.dt); const q = Math.hypot(...S.f(w, p)); if (q > mx) mx = q; }
+      line = { N, p, v, mx: mx * 1.05, i: 0 }; lineCount = 0; growLine(10);
+    }
+    function growLine(ms) {
+      const t0 = performance.now(), L = line, f = S.f, h = S.dt, a = [0, 0, 0], v = L.v.slice(), p = L.p, C = 4000, d = new Float32Array(C * 4);
+      while (L.i < L.N && performance.now() - t0 < ms) {
+        const n = Math.min(C, L.N - L.i);
+        for (let i = 0; i < n; i++) {
+          const k1 = f(v, p); a[0] = v[0] + .5 * h * k1[0]; a[1] = v[1] + .5 * h * k1[1]; a[2] = v[2] + .5 * h * k1[2];
+          const k2 = f(a, p); a[0] = v[0] + .5 * h * k2[0]; a[1] = v[1] + .5 * h * k2[1]; a[2] = v[2] + .5 * h * k2[2];
+          const k3 = f(a, p); a[0] = v[0] + h * k3[0]; a[1] = v[1] + h * k3[1]; a[2] = v[2] + h * k3[2];
+          const k4 = f(a, p); for (let q = 0; q < 3; q++) v[q] += h / 6 * (k1[q] + 2 * k2[q] + 2 * k3[q] + k4[q]);
+          if (!isFinite(v[0])) { v[0] = S.start[0]; v[1] = S.start[1]; v[2] = S.start[2]; }
+          const o = i * 4; d[o] = v[0]; d[o + 1] = v[1]; d[o + 2] = v[2]; d[o + 3] = s.color === 'index' ? (L.i + i) / L.N : Math.min(1, Math.sqrt(k1[0] * k1[0] + k1[1] * k1[1] + k1[2] * k1[2]) / L.mx);
+        }
+        gl.bindBuffer(gl.ARRAY_BUFFER, lineBuf); gl.bufferSubData(gl.ARRAY_BUFFER, L.i * 16, d, 0, n * 4); L.i += n;
+      }
+      L.v = v; lineCount = L.i; calm = 0;
     }
     function drawLine(M, br) {
       lines.use().set({ M, pal: palTex, colorMode: s.color === 'index' ? 0 : 1, bright: br });
@@ -142,7 +158,7 @@ precision highp float; in vec3 col; uniform float bright; out vec4 o; void main(
       gl.drawArrays(gl.LINE_STRIP, 0, lineCount); gl.bindVertexArray(gl.vao);
     }
     function clearAcc() { if (!acc) return; gl.bindFramebuffer(gl.FRAMEBUFFER, acc.a.fb); gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT); }
-    function size() { const r = ctx.size(1); W = r.w; H = r.h; cv.width = W; cv.height = H; FX.gl.freePP(gl, acc); acc = FX.gl.pingpong(gl, W, H, 1, { internal: gl.RGBA16F, type: gl.HALF_FLOAT, filter: gl.LINEAR }); clearAcc(); }
+    function size() { const r = ctx.size(1); W = r.w; H = r.h; cv.width = W; cv.height = H; FX.gl.freePP(gl, acc); acc = FX.gl.pingpong(gl, W, H, 1, { internal: gl.RGBA16F, type: gl.HALF_FLOAT, filter: gl.LINEAR }); clearAcc(); calm = 0; }
     function matrix() {
       const e = [S.c[0] + cam.dist * S.size * Math.cos(cam.pitch) * Math.cos(cam.yaw), S.c[1] + cam.dist * S.size * Math.cos(cam.pitch) * Math.sin(cam.yaw), S.c[2] + cam.dist * S.size * Math.sin(cam.pitch)];
       return FX.mat.mul(FX.mat.persp(0.8, W / H, S.size * 0.02, S.size * 40), FX.mat.look(e, S.c, [0, 0, 1]));
@@ -154,7 +170,7 @@ precision highp float; in vec3 col; uniform float bright; out vec4 o; void main(
       param(k) {
         if (k === 'sys') { setP(true); relabel(); ctx.sync(); initParticles(); return; }
         if (['pal', 'bright', 'ptSize', 'fade', 'speed', 'spin', 'ghost'].includes(k)) return;
-        if (k === 'color' && s.mode !== 'line') return;
+        if (/^p\d$/.test(k) || k === 'lineN' || k === 'color') { buildLine(); return; } /* de deeltjes stromen door in het nieuwe veld */
         initParticles();
       },
       action(a) {
@@ -164,7 +180,9 @@ precision highp float; in vec3 col; uniform float bright; out vec4 o; void main(
       },
       frame(dt) {
         if (s.pal !== palKey) { palTex = FX.palTex(gl, 'cyc', s.pal, palTex); palKey = s.pal; }
+        if (line.i < line.N) growLine(5);
         if (s.spin) { cam.yaw += dt * 0.15; camMoved = true; }
+        calm = s.spin || camMoved || (s.running && s.mode !== 'line') ? 0 : calm + 1; camMoved = false;
         const p = new Float32Array(6); S.p.forEach((_, i) => p[i] = s['p' + i]);
         const sysI = Object.keys(FX.SYS).indexOf(s.sys), M = new Float32Array(matrix());
         gl.disable(gl.BLEND);
@@ -181,12 +199,13 @@ precision highp float; in vec3 col; uniform float bright; out vec4 o; void main(
           gl.bindFramebuffer(gl.FRAMEBUFFER, acc.a.fb); gl.viewport(0, 0, W, H);
           gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE);
           if (s.ghost) drawLine(M, 0.16 * (1 - s.fade));
-          pts.use().set({ A: pp.a.texs[0], pal: palTex, M, side, colorMode: s.color === 'index' ? 0 : 1, ptSize: s.ptSize * ctx.dpr(), n: S.size * 3, bright: s.bright * Math.min(8, 262144 / (side * side) * 0.6 + 0.4) * (1 - s.fade * 0.85), sys: sysI, p });
-          gl.bindVertexArray(gl.vao); gl.drawArrays(gl.POINTS, 0, side * side); gl.disable(gl.BLEND);
+          pts.use().set({ A: pp.a.texs[0], pal: palTex, M, side, colorMode: s.color === 'index' ? 0 : 1, ptSize: s.ptSize * ctx.dpr(), n: S.size * 3, bright: s.bright / ctx.q * Math.min(8, 262144 / (side * side) * 0.6 + 0.4) * (1 - s.fade * 0.85), sys: sysI, p });
+          gl.bindVertexArray(gl.vao); gl.drawArrays(gl.POINTS, 0, side * side * ctx.q | 0); gl.disable(gl.BLEND);
         }
         tone.use().set({ T: acc.a.texs[0] }).draw(null);
         ctx.status(`${S.name} · ${s.mode === 'line' ? lineCount.toLocaleString('nl') + ' stappen in één baan' : (side * side).toLocaleString('nl') + ' deeltjes'} · RK4, dt = ${S.dt}`);
       },
+      idle: () => calm > 60 && line.i >= line.N, /* nagloeien laten uitdoven, dan stoppen met tekenen */
       destroy() { FX.gl.lose(gl); }
     };
     function onAttractorCache() { const k = s.sys + S.p.map((_, i) => s['p' + i]).join(); if (k !== onAttractorCache.k) { onAttractorCache.k = k; onAttractorCache.v = onAttractor(); } return onAttractorCache.v; }
@@ -226,17 +245,18 @@ FX.register({
   ],
   create(ctx) {
     const s = ctx.s, cv = document.createElement('canvas'); ctx.el.append(cv);
-    const x = cv.getContext('2d'); let den, W, H, view = new FX.View2D(0, 0, 2.5), px = 0.1, py = 0.1, fr = 0, total = 0;
+    const x = cv.getContext('2d'); let W, H, view = new FX.View2D(0, 0, 2.5);
+    const cloud = new FX.Cloud(ctx, x);
     const eq = () => ctx.slot('eq').innerHTML = `<p class="note">${FX.SYS2[s.type].eq}</p>`;
     function fit() {
       const T = FX.SYS2[s.type]; let [X, Y] = T.start || [0.1, 0.1], mnx = 1e9, mxx = -1e9, mny = 1e9, mxy = -1e9;
       for (let i = 0; i < 60000; i++) { [X, Y] = T.f(X, Y, s.a, s.b, s.c, s.d); if (!isFinite(X) || Math.abs(X) > 1e6) break; if (i > 100) { mnx = Math.min(mnx, X); mxx = Math.max(mxx, X); mny = Math.min(mny, Y); mxy = Math.max(mxy, Y); } }
       if (!(mxx > mnx)) { mnx = -2; mxx = 2; mny = -2; mxy = 2; }
       const hh = Math.max((mxy - mny) / 2, (mxx - mnx) / 2 * H / W) * 1.08;
-      view.set((mnx + mxx) / 2, (mny + mxy) / 2, hh || 2); px = X; py = Y; restart();
+      view.set((mnx + mxx) / 2, (mny + mxy) / 2, hh || 2); restart();
     }
-    function restart() { den && den.clear(); total = 0; const T = FX.SYS2[s.type]; [px, py] = T.start || [0.1, 0.1]; }
-    function size() { const r = ctx.size(1); W = r.w; H = r.h; cv.width = W; cv.height = H; den = new FX.Density(W, H); restart(); }
+    function restart() { const u = view.upp(H), col = s.mode === 'kleur'; cloud.set({ kind: 'att2', type: s.type, p: [s.a, s.b, s.c, s.d], mode: s.mode, W, H, u, x0: view.cx - W / 2 * u, y0: view.cy + H / 2 * u, ch: col ? [0, 1, 2, 3] : [0], cap: 400 * W * H }); }
+    function size() { const r = ctx.size(1); W = r.w; H = r.h; cv.width = W; cv.height = H; }
     FX.panzoom(cv, {
       pan(dx, dy) { view.pan(dx, dy, ctx.ch()); restart(); },
       zoom(f, mx, my) { view.zoom(f, mx, my, ctx.cw(), ctx.ch()); restart(); },
@@ -266,26 +286,11 @@ FX.register({
         }
       },
       frame() {
-        const T = FX.SYS2[s.type], f = T.f, n = den.n, c = den.c, u = view.upp(H), cx = view.cx - W / 2 * u, cy = view.cy + H / 2 * u, col = s.mode === 'kleur';
-        const t0 = performance.now(); let X = px, Y = py, cnt = 0;
-        while (performance.now() - t0 < 14) {
-          for (let i = 0; i < 20000; i++) {
-            const r = f(X, Y, s.a, s.b, s.c, s.d), nx = r[0], ny = r[1];
-            if (!isFinite(nx) || Math.abs(nx) > 1e8) { X = 0.1; Y = 0.1; continue; }
-            const ix = ((nx - cx) / u) | 0, iy = ((cy - ny) / u) | 0;
-            if (ix >= 0 && iy >= 0 && ix < W && iy < H) {
-              const k = iy * W + ix; n[k]++;
-              if (col) { const h = (Math.atan2(ny - Y, nx - X) / (2 * Math.PI) + 1) % 1, rgb = FX.hsv(h, 0.75, 1); c[k * 3] += rgb[0]; c[k * 3 + 1] += rgb[1]; c[k * 3 + 2] += rgb[2]; }
-            }
-            X = nx; Y = ny;
-          }
-          cnt += 20000;
-        }
-        px = X; py = Y; total += cnt;
-        if (++fr % 4 === 0 || total < 2e5) den.render(x, { palette: s.pal, gamma: s.gamma, exposure: s.exposure, mode: s.mode });
-        ctx.status(`${(total / 1e6).toFixed(1)} miljoen punten · a=${FX.fmt(s.a)} b=${FX.fmt(s.b)} c=${FX.fmt(s.c)} d=${FX.fmt(s.d)}`);
+        cloud.style({ pal: s.pal, gamma: s.gamma, exposure: s.exposure, mode: s.mode }); cloud.flush();
+        ctx.status(`${(cloud.total / 1e6).toFixed(1)} miljoen punten · a=${FX.fmt(s.a)} b=${FX.fmt(s.b)} c=${FX.fmt(s.c)} d=${FX.fmt(s.d)}`);
       },
-      destroy() { }
+      idle: () => cloud.idle(),
+      destroy() { cloud.destroy(); }
     };
   }
 });

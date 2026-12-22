@@ -1,29 +1,46 @@
 /* ======================= Progressief renderen ======================= */
 /* eerst een snelle voorvertoning op lage resolutie, daarna op volle resolutie in banen, zonder de browser te laten haperen */
+/* doseert het werk voor de videokaart. Een fence meet hoe lang een opdracht echt duurde; pas daarna volgt de volgende.
+   Hapert het, dan wordt het voorbeeld grover en de strook kleiner; loopt het vlot, dan andersom */
+FX.Pace = class {
+  constructor(gl) { this.gl = gl; this.ps = 3; this.min = 2; this.rows = 24; this.fence = null; this.fb = null; }
+  sent(kind) { const gl = this.gl; this.kind = kind; this.at = performance.now(); this.fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0); gl.flush(); }
+  free() {
+    const gl = this.gl; if (!this.fence) return true;
+    const st = gl.clientWaitSync(this.fence, 0, 0); if (st === gl.TIMEOUT_EXPIRED) return false;
+    gl.deleteSync(this.fence); this.fence = null; const ms = performance.now() - this.at;
+    if (this.kind === 'voorbeeld') { if (ms > 30) { this.min = Math.min(6, this.ps * 1.1); this.ps = Math.min(12, this.ps * Math.min(2, Math.sqrt(ms / 20))); } else if (ms < 20) this.ps = Math.max(this.min, this.ps * .9); }
+    else if (ms > 45) this.rows = Math.max(6, Math.floor(this.rows * Math.max(.3, 32 / ms))); else if (ms < 30) this.rows = Math.ceil(this.rows * (ms < 20 ? 1.6 : 1.15) + 1);
+    return true;
+  }
+  preview(W, H) {
+    const w = Math.ceil(W / this.ps), h = Math.ceil(H / this.ps), gl = this.gl;
+    if (!this.fb || this.fb.w !== w || this.fb.h !== h) { FX.gl.freeFB(gl, this.fb); this.fb = FX.gl.fbo(gl, [FX.gl.tex(gl, w, h, { internal: gl.RGBA8, type: gl.UNSIGNED_BYTE, filter: gl.LINEAR })], w, h); }
+    return this.fb;
+  }
+};
 FX.Prog = class {
   constructor(gl) {
-    this.gl = gl; this.ps = 3; this.rows = 24;
+    this.gl = gl; this.pace = new FX.Pace(gl);
     this.comp = FX.gl.program(gl, FX.GLSL_HEAD + `uniform sampler2D F,Pv; uniform float done; out vec4 o;
       void main(){ o = gl_FragCoord.y < done ? texture(F,uv) : texture(Pv,uv); }`);
   }
   resize(W, H) {
-    const gl = this.gl; FX.gl.freeFB(gl, this.full); FX.gl.freeFB(gl, this.prev);
+    const gl = this.gl; FX.gl.freeFB(gl, this.full);
     this.W = W; this.H = H;
     const o = { internal: gl.RGBA8, type: gl.UNSIGNED_BYTE, filter: gl.LINEAR };
     this.full = FX.gl.fbo(gl, [FX.gl.tex(gl, W, H, o)], W, H);
-    const pw = Math.ceil(W / this.ps), ph = Math.ceil(H / this.ps);
-    this.prev = FX.gl.fbo(gl, [FX.gl.tex(gl, pw, ph, o)], pw, ph);
+    this.prev = this.pace.preview(W, H);
     this.restart();
   }
   restart() { this.y = 0; this.needPrev = true; }
-  get done() { return !this.needPrev && this.y >= this.H; }
-  step(render, dtMs) {
-    const gl = this.gl;
-    if (this.needPrev) { render(this.prev); this.needPrev = false; return; }
-    if (this.y >= this.H) return;
-    if (dtMs > 40) this.rows = Math.max(2, Math.floor(this.rows * 0.6)); else if (dtMs < 24) this.rows = Math.min(this.H, Math.ceil(this.rows * 1.35 + 1));
-    gl.enable(gl.SCISSOR_TEST); gl.scissor(0, this.y, this.W, this.rows); render(this.full); gl.disable(gl.SCISSOR_TEST);
-    this.y += this.rows;
+  get done() { return !this.needPrev && this.y >= this.H && this.pace.free(); }
+  step(render) {
+    const gl = this.gl, pace = this.pace; if (!pace.free()) return;
+    if (this.needPrev) { this.prev = pace.preview(this.W, this.H); render(this.prev); this.needPrev = false; pace.sent('voorbeeld'); return; }
+    if (this.y >= this.H || performance.now() < FX.moving) return; /* tijdens slepen alleen voorbeelden */
+    gl.enable(gl.SCISSOR_TEST); gl.scissor(0, this.y, this.W, pace.rows); render(this.full); gl.disable(gl.SCISSOR_TEST);
+    this.y += pace.rows; pace.sent('strook');
   }
   show() { this.comp.use().set({ F: this.full.texs[0], Pv: this.prev.texs[0], done: this.y }).draw(null); }
   progress() { return this.needPrev ? 0 : Math.min(1, this.y / this.H); }
@@ -218,7 +235,7 @@ FX.escapeModule = function (cfg) {
           if (s.pal !== palKey) { palTex = FX.palTex(gl, 'cyc', s.pal, palTex); palKey = s.pal; }
           if (isJ && s.animate) { t += dt * s.animSpeed; s.cr = s.animR * Math.cos(t); s.ci = s.animR * Math.sin(t); prog.restart(); }
           const v = view.vec(ctx.cw(), ctx.ch());
-          prog.step(fb => P.use().set({ ...uni(fb), view: v }).draw(fb), dt * 1000);
+          prog.step(fb => P.use().set({ ...uni(fb), view: v }).draw(fb));
           prog.show();
           if (isJ && s.showInset) { /* kleine Mandelbrot om c te kiezen */
             const r = inset(), d = W / ctx.cw(), X = Math.round(r.x * d), Y = Math.round((ctx.ch() - r.y - r.s) * d), S = Math.round(r.s * d);
@@ -235,6 +252,7 @@ FX.escapeModule = function (cfg) {
           const pr = prog.progress();
           ctx.status(`midden ${FX.fmt(view.cx)} ${view.cy < 0 ? '−' : '+'} ${FX.fmt(Math.abs(view.cy))}i · zoom ${(cfg.view[2] / view.h).toExponential(2)}×${isJ ? ` · c = ${s.cr.toFixed(4)} ${s.ci < 0 ? '−' : '+'} ${Math.abs(s.ci).toFixed(4)}i` : ''}${view.h < 3e-5 ? ' · precisiegrens 32-bit bereikt' : ''}${pr < 1 ? ' · rendert ' + Math.round(pr * 100) + '%' : ''}`);
         },
+        idle: () => prog.done && !(isJ && s.animate),
         destroy() { FX.gl.lose(gl); }
       };
     }

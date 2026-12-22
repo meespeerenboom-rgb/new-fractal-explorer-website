@@ -272,7 +272,7 @@ void main(){
     let ref = null, refTex = null, refInfo = null, job = null, refPrec = 0, refN = 0, refCx = 0n, refCy = 0n;
     let blaTexA = null, blaTexR = null, blaInfo = null, blaH = 0;
     /* progressief renderen */
-    let full = null, prev = null, oldA = null, oldB = null, rowsDone = 0, rows = 24, prevReady = false, oldValid = false;
+    const pace = new FX.Pace(gl); let full = null, prev = null, oldA = null, oldB = null, rowsDone = 0, prevReady = false, oldValid = false;
     let oldView = null, curView = null;
     /* animaties */
     let perHint = 0, autoZ = false, grow = null, finder = null, hoverC = null, hoverPx = null, statusExtra = '';
@@ -305,42 +305,48 @@ void main(){
         if (refPrec >= np && inView && longEnough) return true;
       }
       refPrec = np; refN = N; refCx = B.reprec(cx, prec, np); refCy = B.reprec(cy, prec, np);
-      job = { gen: MB.reference(refCx, refCy, refPrec, N, h > 1e-13 && np <= 128), t0: performance.now() };
+      const a = [refCx, refCy, refPrec, N, h > 1e-13 && np <= 128];
+      if (mw) { job = { prog: 0 }; call('ref', a, gotRef, p => { if (job) job.prog = p; }); } else job = { gen: MB.reference(...a) };
       return false;
     }
+    /* zwaar BigInt-werk op een aparte thread; zonder Workers in hapjes op de pagina */
+    const mw = FX.thread(['Big', 'MB'], FX.mandelWorker), calls = new Map(); let callId = 0, blaBusy = false;
+    if (mw) mw.onmessage = e => { const m = e.data, c = calls.get(m.id); ctx.wake(); if (!c) return; if ('prog' in m) { c.prog && c.prog(m.prog); return; } calls.delete(m.id); c.done(m.v); };
+    const call = (op, a, done, prog) => { calls.set(++callId, { done, prog }); mw.postMessage({ id: callId, op, a }); };
+    function* far(op, ...a) { if (!mw) return yield* MB[op](...a); const r = {}; call(op, a, v => { r.ok = 1; r.v = v; }); while (!r.ok) yield 'wacht'; return r.v; }
+    function gotRef(v) {
+      ref = v; job = null;
+      if (ref.len - 1 >= refN && ref.period > 1 && ref.period * 8 > perHint) perHint = Math.min(125000, ref.period);
+      refTex = texUpload(refTex, 4096, ref.rows, gl.RGBA32F, gl.RGBA, ref.data); ref.data = null;
+      blaH = 0;
+    }
     function runJob(budget) {
+      if (!job || !job.gen) return false;
       const t = performance.now();
-      while (performance.now() - t < budget) {
-        const r = job.gen.next();
-        if (r.done) {
-          ref = r.value; job = null;
-          if (ref.len - 1 >= refN && ref.period > 1 && ref.period * 8 > perHint) perHint = Math.min(125000, ref.period);
-          refTex = texUpload(refTex, 4096, ref.rows, gl.RGBA32F, gl.RGBA, ref.data);
-          blaH = 0; return true;
-        }
-        job.prog = r.value;
-      }
+      while (performance.now() - t < budget) { const r = job.gen.next(); if (r.done) { gotRef(r.value); return true; } job.prog = r.value; }
       return false;
     }
     function ensureBla() {
-      if (!s.bla || !ref) return;
-      if (blaH && h <= blaH && h > blaH / 8 && blaInfo) return;
+      if (!s.bla || !ref) return true;
+      if (blaH && h <= blaH && h > blaH / 8 && blaInfo) return true;
+      if (blaBusy) return false;
       const se = sExpOf(h), S = Math.pow(2, se);
       const ox = B.toNum(B.reprec(cx, prec, refPrec) - refCx, refPrec + se), oy = B.toNum(B.reprec(cy, prec, refPrec) - refCy, refPrec + se);
       const ar = ctx.cw() / ctx.ch(), cmax = (2.6 * Math.hypot(ar, 1) * h / S + Math.hypot(ox, oy)) * S;
-      blaInfo = MB.bla(ref, cmax); blaH = h * 2;
+      const forRef = ref, H0 = h, use = v => { blaBusy = false; if (ref !== forRef) return; blaInfo = v; blaH = H0 * 2;
       blaTexA = texUpload(blaTexA, 4096, blaInfo.rows, gl.RGBA32F, gl.RGBA, blaInfo.AB);
-      blaTexR = texUpload(blaTexR, 4096, blaInfo.rows, gl.R32F, gl.RED, blaInfo.LR);
+      blaTexR = texUpload(blaTexR, 4096, blaInfo.rows, gl.R32F, gl.RED, blaInfo.LR); };
+      if (mw) { blaBusy = true; call('bla', [cmax], use); return false; }
+      use(MB.bla(ref, cmax)); return true;
     }
 
     function size() {
       const r = ctx.size(s.res); W = r.w; H = r.h; cv.width = W; cv.height = H; ov.width = r.cw * r.dpr; ov.height = r.ch * r.dpr;
-      for (const f of [full, prev, oldA, oldB]) FX.gl.freeFB(gl, f);
+      for (const f of [full, oldA, oldB]) FX.gl.freeFB(gl, f);
       const o = { internal: gl.RGBA8, type: gl.UNSIGNED_BYTE, filter: gl.LINEAR };
       full = FX.gl.fbo(gl, [FX.gl.tex(gl, W, H, o)], W, H);
       oldA = FX.gl.fbo(gl, [FX.gl.tex(gl, W, H, o)], W, H); oldB = FX.gl.fbo(gl, [FX.gl.tex(gl, W, H, o)], W, H);
-      const pw = Math.ceil(W / 3), ph = Math.ceil(H / 3);
-      prev = FX.gl.fbo(gl, [FX.gl.tex(gl, pw, ph, o)], pw, ph);
+      prev = pace.preview(W, H);
       oldValid = false; restart(false);
     }
     const viewNow = () => ({ cx, cy, prec, h });
@@ -440,12 +446,12 @@ void main(){
     function* findMini() {
       const p0 = Math.max(prec, needPrec(h) + 64), Cx = B.reprec(cx, prec, p0), Cy = B.reprec(cy, prec, p0);
       statusExtra = ' · periode bepalen…';
-      const per = yield* MB.period(Cx, Cy, p0, Math.min(200000, Math.max(iters(), 2000)));
+      const per = yield* far('period', Cx, Cy, p0, Math.min(200000, Math.max(iters(), 2000)));
       if (!per) return 'Geen periode gevonden.';
       statusExtra = ` · kern van periode ${per} zoeken…`;
       let pr = p0, res = null;
-      for (let tries = 0; tries < 3 && !res; tries++) { res = yield* MB.nucleus(Cx << BigInt(pr - p0), Cy << BigInt(pr - p0), pr, per); if (!res) pr += 128; }
-      if (!res || !(res.size > 0)) return `Newton vond geen kern voor periode ${per}.`;
+      for (let tries = 0; tries < 3 && !res; tries++) { res = yield* far('nucleus', Cx << BigInt(pr - p0), Cy << BigInt(pr - p0), pr, per); if (!res) pr += 128; }
+      if (!res || !(res.size > 0)) return h > .3 ? 'Zoom eerst in op de rand. Daarna zoekt deze knop daar een mini-Mandelbrot.' : `Geen mini gevonden (periode ${per}). Schuif of zoom een stukje en probeer opnieuw.`;
       const dist = Math.hypot(B.toNum(res.cr - (Cx << BigInt(pr - p0)), pr), B.toNum(res.ci - (Cy << BigInt(pr - p0)), pr));
       if (dist > 8 * h) return `De kern van periode ${per} ligt te ver weg; zoom eerst wat dichter naar een mini-Mandelbrot toe.`;
       /* bewaar de kern als doel; zoom zo dat de mini net in beeld past */
@@ -498,8 +504,7 @@ void main(){
         if (a === 'copy') { save(); s.goRe = s.cx; s.goIm = s.cy; s.goZoom = h.toExponential(6); ctx.sync(); ctx.copy(`${s.cx} ${s.cy} ${s.goZoom}`); }
       },
       frame(dt) {
-        const t0 = performance.now();
-        if (finder) { const st = performance.now(); let r; while (performance.now() - st < 25) { r = finder.next(); if (r.done) break; } if (r && r.done) { finder = null; statusExtra = ''; ctx.toast(r.value); } }
+        if (finder) { const st = performance.now(); let r; while (performance.now() - st < 10) { r = finder.next(); if (r.done || r.value === 'wacht') break; } if (r && r.done) { finder = null; statusExtra = ''; ctx.toast(r.value); } }
         if (grow) { grow.t += dt * s.growSpeed; const n = Math.min(60, 1 + Math.floor(grow.t)); if (n !== grow.n) { grow.n = n; restart(false); } }
         if (autoZ && rowsDone >= H) {
           const f = Math.max(1.0001, s.zoomSpeed);
@@ -508,14 +513,14 @@ void main(){
         }
         if (s.pal !== palKey) { palTex = FX.palTex(gl, 'cyc', s.pal, palTex); palKey = s.pal; }
         let ready = ensureRef();
-        if (!ready && job) ready = runJob(oldValid ? 30 : 60) && ensureRef();
+        if (!ready && job) ready = runJob(oldValid ? 10 : 25) && ensureRef();
+        ready = ready && ensureBla();
         const Wc = ctx.cw(), Hc = ctx.ch(), ar = Wc / Hc;
         if (!ready) {
           if (oldValid) { const [a, b] = warp(oldView, viewNow()); COMP.use().set({ Old: oldA.texs[0], mode: 0, wsc: a, wof: b, F: full.texs[0], Pv: prev.texs[0], done: 0 }).draw(null); }
           ctx.status(`referentiebaan berekenen in ${refPrec}-bit… ${Math.round((job?.prog || 0) * 100)}%${statusExtra}`);
           return;
         }
-        ensureBla();
         const N = iters(), se = sExpOf(h), S = Math.pow(2, se);
         const offx = B.toNum(B.reprec(cx, prec, refPrec) - refCx, refPrec + se), offy = B.toNum(B.reprec(cy, prec, refPrec) - refCy, refPrec + se);
         const la = s.lightAng * Math.PI / 180, useB = s.bla && blaInfo;
@@ -529,13 +534,12 @@ void main(){
           blaOff: useB ? pad32(blaInfo.off) : Z32, blaCnt: useB ? pad32(blaInfo.cnt) : Z32,
         });
         if (!curView) curView = viewNow();
-        if (!prevReady) { P.use().set(uni(prev)).draw(prev); prevReady = true; }
-        else if (rowsDone < H) {
-          const spent = performance.now() - t0;
-          if (dt * 1000 > 40) rows = Math.max(2, Math.floor(rows * 0.6)); else if (dt * 1000 < 24) rows = Math.min(H, Math.ceil(rows * 1.35 + 1));
-          if (spent < 30) { gl.enable(gl.SCISSOR_TEST); gl.scissor(0, rowsDone, W, rows); P.use().set(uni(full)).draw(full); gl.disable(gl.SCISSOR_TEST); rowsDone += rows; }
+        const go = pace.free();
+        if (!prevReady) { if (go || !oldValid) { prev = pace.preview(W, H); P.use().set(uni(prev)).draw(prev); prevReady = true; pace.sent('voorbeeld'); } }
+        else if (go && rowsDone < H && performance.now() >= FX.moving) {
+          gl.enable(gl.SCISSOR_TEST); gl.scissor(0, rowsDone, W, pace.rows); P.use().set(uni(full)).draw(full); gl.disable(gl.SCISSOR_TEST); rowsDone += pace.rows; pace.sent('strook');
         }
-        compose(null, 2);
+        if (prevReady) compose(null, 2); else { const [a, b] = warp(oldView, viewNow()); compose(null, 0, a, b); } /* kaart nog bezig: het vorige beeld volgt alvast de hand */
         if (s.juliaPrev && hoverC) {
           const sz = Math.round(Math.min(240, Wc * 0.33) * W / Wc), X = W - sz - Math.round(12 * W / Wc), Y = Math.round(12 * W / Wc);
           gl.enable(gl.SCISSOR_TEST); gl.scissor(X, Y, sz, sz);
@@ -546,7 +550,8 @@ void main(){
         const pr = rowsDone >= H ? 1 : rowsDone / H;
         ctx.status(`${grow ? `stap ${grow.n}: zwart = punten die na ${grow.n} stappen nog binnen |z| ≤ 2 liggen · ` : ''}zoom ${(1.25 / h).toExponential(2)}× · ${N.toLocaleString('nl-NL')} iteraties · referentie ${refPrec}-bit${useB ? ` · BLA ${blaInfo.levels} niveaus` : ''}${pr < 1 ? ' · rendert ' + Math.round(pr * 100) + '%' : ''}${autoZ ? ' · automatisch zoomen' : ''}${statusExtra}`);
       },
-      destroy() { save(); FX.gl.lose(gl); }
+      idle: () => rowsDone >= H && pace.free() && !job && !blaBusy && !finder && !grow && !autoZ,
+      destroy() { save(); if (mw) mw.terminate(); FX.gl.lose(gl); }
     };
   }
 });

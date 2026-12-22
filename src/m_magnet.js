@@ -1,6 +1,6 @@
 /* ======================= Magnetische slinger ======================= */
 FX.register({
-  id: 'magnetische-slinger', group: 'Chaos in de natuurkunde', name: 'Magnetische slinger',
+  autoRes: true, id: 'magnetische-slinger', group: 'Chaos in de natuurkunde', name: 'Magnetische slinger',
   blurb: 'Een ijzeren kogel slingert boven een paar magneten en komt uiteindelijk bij één ervan tot rust. Bij welke? Dat geeft een fractal met verweven kleurbanden.',
   info: `<p>Dit is het beroemde experiment uit de video over chaos, fractals en natuurkunde. Er hangt een slinger boven de tafel met daaronder (standaard) drie magneten. Je laat de kogel los op een bepaalde plek. Door de wrijving stopt hij altijd boven een van de magneten. Elke pixel krijgt de kleur van de magneet waar de kogel <b>vanaf die beginplek</b> eindigt.</p>
   <p>Dicht bij een magneet is het antwoord simpel: grote egale vlakken. Maar ertussenin wisselen de kleuren elkaar oneindig vaak af, en op elk zoomniveau zie je hetzelfde soort patroon terug. De grens tussen de aantrekkingsgebieden is een fractal. Een minieme verandering van de startplek kan de uitkomst volledig omgooien: chaos.</p>
@@ -164,6 +164,7 @@ void main(){
         if (traj && s.ball && ballI < traj.length - 1) { ballI += 1 / s.dt * 0.016 * 1.5; overlay(); }
         ctx.status(`t = ${Math.min(simT, s.tmax).toFixed(1)} s van ${s.tmax} · ${(W * H / 1e6).toFixed(2)} miljoen kogels${simT >= s.tmax ? ' · klaar' : s.running ? '' : ' · gepauzeerd'}`);
       },
+      idle: () => !dirty && !fence && simT >= goal - 1e-9 && !(s.running && simT < s.tmax) && !(traj && s.ball && ballI < traj.length - 1),
       destroy() { FX.gl.lose(gl); }
     };
   }

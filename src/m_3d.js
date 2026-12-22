@@ -21,48 +21,12 @@ FX.register({
   ],
   create(ctx) {
     const s = ctx.s, cv = document.createElement('canvas'); ctx.el.append(cv);
-    const x = cv.getContext('2d'); let W, H, R, G, Bc, img, view = new FX.View2D(-0.4, 0, 1.45), samples = 0, fr = 0, orbit = new Float64Array(100000);
-    function size() { const r = ctx.size(1); W = r.w; H = r.h; cv.width = W; cv.height = H; R = new Float32Array(W * H); G = new Float32Array(W * H); Bc = new Float32Array(W * H); img = new ImageData(W, H); samples = 0; }
-    function clear() { R.fill(0); G.fill(0); Bc.fill(0); samples = 0; }
-    function inMain(cr, ci) { const q = (cr - 0.25) ** 2 + ci * ci; if (q * (q + (cr - 0.25)) <= 0.25 * ci * ci) return true; return (cr + 1) ** 2 + ci * ci <= 1 / 16; }
-    function work() {
-      const neb = s.mode === 'nebula', anti = s.mode === 'anti';
-      const maxN = neb ? Math.max(s.maxR, s.maxG, s.maxB) : s.maxI | 0, mR = s.maxR, mG = s.maxG, mB = s.maxB, minI = s.minI | 0;
-      if (orbit.length < maxN * 2 + 2) orbit = new Float64Array(maxN * 2 + 2);
-      const u = view.upp(H), x0 = view.cx - (s.rotate ? H : W) / 2 * u, y0 = view.cy + (s.rotate ? W : H) / 2 * u, rot = s.rotate;
-      const t0 = performance.now();
-      while (performance.now() - t0 < 14) {
-        for (let k = 0; k < 2000; k++) {
-          const cr = Math.random() * 4 - 2.25, ci = Math.random() * 4 - 2;
-          if (!anti && inMain(cr, ci)) continue;
-          let zr = 0, zi = 0, n = 0;
-          for (; n < maxN; n++) { const t = zr * zr - zi * zi + cr; zi = 2 * zr * zi + ci; zr = t; orbit[2 * n] = zr; orbit[2 * n + 1] = zi; if (zr * zr + zi * zi > 4) break; }
-          samples++;
-          const escaped = n < maxN;
-          if (anti ? escaped : (!escaped || n < minI)) continue;
-          const inR = !neb || n < mR, inG = neb && n < mG, inB = neb && n < mB;
-          for (let i = 0; i < n; i++) {
-            let wx = orbit[2 * i], wy = orbit[2 * i + 1];
-            for (let m = 0; m < 2; m++) { /* symmetrie: ook gespiegeld */
-              const yy = m ? -wy : wy;
-              let ix, iy;
-              if (rot) { ix = ((yy - (view.cy - W / 2 * u)) / u) | 0; iy = ((wx - x0) / u) | 0; }
-              else { ix = ((wx - x0) / u) | 0; iy = ((y0 - yy) / u) | 0; }
-              if (ix < 0 || iy < 0 || ix >= W || iy >= H) continue;
-              const j = iy * W + ix;
-              if (inR) R[j]++; if (inG) G[j]++; if (inB) Bc[j]++;
-            }
-          }
-        }
-      }
-    }
-    function draw() {
-      const d = img.data, neb = s.mode === 'nebula';
-      const mx = a => { let m = 0; for (let i = 0; i < a.length; i++) if (a[i] > m) m = a[i]; return m || 1; };
-      const g = 1 / s.gamma, e = s.exposure, f = (v, m) => Math.min(255, 255 * Math.pow(Math.log(1 + v * e) / Math.log(1 + m * e), g));
-      if (neb) { const a = mx(R), b = mx(G), c = mx(Bc); for (let i = 0, j = 0; i < R.length; i++, j += 4) { d[j] = f(R[i], a); d[j + 1] = f(G[i], b); d[j + 2] = f(Bc[i], c); d[j + 3] = 255; } }
-      else { const a = mx(R), pal = FX.palData('seq', s.pal, 1024); for (let i = 0, j = 0; i < R.length; i++, j += 4) { const k = Math.min(1023, f(R[i], a) * 4.01 | 0) * 4; d[j] = pal[k]; d[j + 1] = pal[k + 1]; d[j + 2] = pal[k + 2]; d[j + 3] = 255; } }
-      x.putImageData(img, 0, 0);
+    const x = cv.getContext('2d'); let W, H, view = new FX.View2D(-0.4, 0, 1.45);
+    const cloud = new FX.Cloud(ctx, x);
+    function size() { const r = ctx.size(1); W = r.w; H = r.h; cv.width = W; cv.height = H; clear(); }
+    function clear() {
+      const u = view.upp(H), neb = s.mode === 'nebula', rot = !!s.rotate;
+      cloud.set({ kind: 'buddha', kind2: s.mode, W, H, u, rot, x0: (rot ? view.cy : view.cx) - W / 2 * u, y0: rot ? view.cx - H / 2 * u : view.cy + H / 2 * u, mR: s.maxR | 0, mG: s.maxG | 0, mB: s.maxB | 0, minI: s.minI | 0, maxN: neb ? Math.max(s.maxR, s.maxG, s.maxB) | 0 : s.maxI | 0, ch: neb ? [0, 1, 2] : [0], cap: 60 * W * H });
     }
     FX.panzoom(cv, {
       pan(dx, dy) { if (s.rotate) view.pan(dy, -dx, ctx.ch()); else view.pan(dx, dy, ctx.ch()); clear(); },
@@ -73,8 +37,9 @@ FX.register({
       resize: size,
       param(k) { if (['gamma', 'exposure', 'pal'].includes(k)) return; clear(); },
       action(a) { if (a === 'clear') clear(); if (a === 'view') { view.reset(); clear(); } },
-      frame() { work(); if (++fr % 5 === 0) draw(); ctx.status(`${(samples / 1e6).toFixed(2)} miljoen monsters`); },
-      destroy() { }
+      frame() { cloud.style({ mode: s.mode, pal: s.pal, gamma: s.gamma, exposure: s.exposure }); cloud.flush(); ctx.status(`${(cloud.total / 1e6).toFixed(2)} miljoen monsters`); },
+      idle: () => cloud.idle(),
+      destroy() { cloud.destroy(); }
     };
   }
 });
@@ -196,6 +161,7 @@ void main(){
         show.use().set({ T: acc.a.texs[0] }).draw(null);
         ctx.status(`${{ bulb: 'Mandelbulb, n = ' + s.power.toFixed(2), box: 'Mandelbox, schaal ' + s.boxScale, menger: 'Menger-spons', julia: 'Quaternion-Julia' }[s.type]} · afstand ${cam.dist.toFixed(3)} · monster ${n}/16`);
       },
+      idle: () => n >= 16 && !(s.animPower && s.type === 'bulb'),
       destroy() { FX.gl.lose(gl); }
     };
   }

@@ -42,7 +42,7 @@ FX.register({
   <p>Edward Lorenz vond hem in 1963 in een sterk vereenvoudigd weermodel. Twee bijna gelijke beginpunten lopen al snel ver uit elkaar: het <b>vlindereffect</b>. Bij "klein wolkje" beginnen alle deeltjes binnen een piepklein bolletje. Hun kleur hoort bij hun startplek, dus kun je volgen hoe het wolkje wordt uitgerekt, gevouwen en over de hele attractor verspreid.</p>
   <p>Bij "één lange baan" tekenen we één baan van honderdduizenden stappen als dunne lichtlijn, de klassieke weergave.</p>
   <p>Sleep om te draaien, scroll om te zoomen. Verander ρ bij Lorenz: onder ρ ≈ 24.74 zijn er stabiele evenwichten, erboven chaos.</p>`,
-  defaults: { sys: 'lorenz', p0: null, mode: 'cloud', ghost: true, count: 262144, cluster: 0.001, steps: 3, speed: 2, ptSize: 1.5, bright: 1, fade: 0.85, color: 'index', pal: 'regenboog', spin: true, lineN: 300000 },
+  defaults: { sys: 'lorenz', running: true, p0: null, mode: 'cloud', ghost: true, count: 262144, cluster: 0.001, steps: 3, speed: 2, ptSize: 1.5, bright: 1, fade: 0.85, color: 'index', pal: 'regenboog', spin: true, lineN: 300000 },
   params: () => {
     const base = [
       { type: 'buttons', items: [['restart', 'Opnieuw loslaten'], ['toggle', 'Pauze / verder']] },
@@ -102,7 +102,7 @@ void main(){ gl_Position=M*vec4(pos.xyz,1.); col=texture(pal,vec2((colorMode==0?
 precision highp float; in vec3 col; uniform float bright; out vec4 o; void main(){ o=vec4(col*bright*.05,1.); }`, LVS);
     const fadeP = FX.gl.program(gl, FX.GLSL_HEAD + `uniform sampler2D T; uniform float k; out vec4 o; void main(){ o=texture(T,uv)*k; }`);
     const tone = FX.gl.program(gl, FX.GLSL_HEAD + `uniform sampler2D T; out vec4 o; void main(){ vec3 c=texture(T,uv).rgb; o=vec4(pow(1.-exp(-c),vec3(1./1.6)),1.); }`);
-    let pp, side, acc, W, H, palTex, palKey = '', lineBuf = null, lineCount = 0, running = true;
+    let pp, side, acc, W, H, palTex, palKey = '', lineBuf = null, lineCount = 0;
     const cam = { yaw: 0.6, pitch: 0.25, dist: 2.6, min: 0.2, max: 20 };
     let camMoved = true;
     FX.orbitCam(cv, cam, () => camMoved = true);
@@ -158,8 +158,8 @@ precision highp float; in vec3 col; uniform float bright; out vec4 o; void main(
         initParticles();
       },
       action(a) {
-        if (a === 'restart') { running = true; initParticles(); }
-        if (a === 'toggle') running = !running;
+        if (a === 'restart') { s.running = true; initParticles(); }
+        if (a === 'toggle') s.running = !s.running;
         if (a === 'defp') { setP(true); ctx.sync(); initParticles(); }
       },
       frame(dt) {
@@ -173,7 +173,7 @@ precision highp float; in vec3 col; uniform float bright; out vec4 o; void main(
           gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE);
           drawLine(M, s.bright * Math.min(4, 400000 / lineCount + 0.3)); gl.disable(gl.BLEND);
         } else {
-          if (running) {
+          if (s.running) {
             const n = Math.max(1, Math.round(3 * s.speed));
             upd.use().set({ A: pp.a.texs[0], steps: n, dt: S.dt, sys: sysI, p, start: onAttractorCache() }).draw(pp.b); pp.swap();
           }

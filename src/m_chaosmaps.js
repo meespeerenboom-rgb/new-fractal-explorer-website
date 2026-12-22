@@ -150,7 +150,7 @@ FX.register({
   create(ctx) {
     const s = ctx.s, cv = document.createElement('canvas'); ctx.el.append(cv);
     const gl = FX.gl.create(cv), prog = new FX.Prog(gl);
-    const view = new FX.View2D(3.0, 3.0, 1.0); if (s._view) view.set(...s._view);
+    const view = new FX.View2D(3.0, 3.0, Math.min(1, ctx.ch() / ctx.cw())); if (s._view) view.set(...s._view);
     const P = FX.gl.program(gl, FX.GLSL_HEAD + `
 uniform float S[64]; uniform int L, N, warm, aa; uniform float x0, contrast; uniform vec3 pc, nc; uniform vec4 view;
 out vec4 o;

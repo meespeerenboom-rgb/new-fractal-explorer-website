@@ -88,7 +88,7 @@ void main(){
   if(only>=0 && m!=only) c=vec3(.07);
   o=vec4(c*f,1.);
 }`);
-    let pp, W, H, simT = 0, dirty = true, traj = null, dragging = -1;
+    let pp, W, H, simT = 0, goal = 0, fence = null, chunk = 12, wait = 0, dirty = true, traj = null, dragging = -1;
     function size() { const r = ctx.size(s.res); W = r.w; H = r.h; cv.width = W; cv.height = H; ov.width = r.cw * r.dpr; ov.height = r.ch * r.dpr; FX.gl.freePP(gl, pp); pp = FX.gl.pingpong(gl, W, H, 2); dirty = true; }
     function uni() {
       const M = new Float32Array(MAXM * 2), S = new Float32Array(MAXM);
@@ -129,6 +129,8 @@ void main(){
     });
     size();
     return {
+      /* zoomen of schuiven begint opnieuw te rekenen, maar loopt snel door tot hetzelfde tijdstip */
+      timeline: { t: () => Math.max(simT, goal), max: () => s.tmax, busy: () => goal > simT + s.dt * s.steps ? simT / goal : null, seek(t) { if (t < simT) { dirty = true; simT = 0; } goal = t; }, speed(p) { s.steps = Math.round(60 ** p); }, speedPos: () => Math.log(Math.max(1, s.steps)) / Math.log(60) },
       resize() { size(); overlay(); },
       param(k) {
         if (['colorBy', 'shade', 'pal', 'only', 'ball'].includes(k)) { overlay(); return; }
@@ -139,16 +141,23 @@ void main(){
       },
       action(a) {
         if (a === 'toggle') s.running = !s.running;
-        if (a === 'restart') { s.running = true; dirty = true; }
+        if (a === 'restart') { s.running = true; dirty = true; simT = goal = 0; }
         if (a === 'view') { view.reset(); dirty = true; }
         if (a === 'regular') { regular(); dirty = true; }
         overlay();
       },
       frame() {
         const u = uni();
-        if (dirty) { upd.use().set({ ...u, init: 1, view: view.vec(ctx.cw(), ctx.ch()), v0: [s.vx, s.vy] }).draw(pp.b); pp.swap(); simT = 0; dirty = false; s._view = [view.cx, view.cy, view.h]; overlay(); }
-        if (s.running && simT < s.tmax) {
-          upd.use().set({ ...u, init: 0, A: pp.a.texs[0], X: pp.a.texs[1], steps: s.steps | 0, dt: s.dt, t0: simT, tmax: s.tmax }).draw(pp.b); pp.swap(); simT += s.dt * (s.steps | 0);
+        if (dirty) { upd.use().set({ ...u, init: 1, view: view.vec(ctx.cw(), ctx.ch()), v0: [s.vx, s.vy] }).draw(pp.b); pp.swap(); goal = Math.max(goal, simT); simT = 0; dirty = false; s._view = [view.cx, view.cy, view.h]; overlay(); }
+        /* pas nieuw werk sturen als de videokaart het vorige af heeft; bij inhalen groeit het pakket zolang dat vlot gaat */
+        let free = true;
+        if (fence) { const st = gl.clientWaitSync(fence, 0, 0); free = st === gl.ALREADY_SIGNALED || st === gl.CONDITION_SATISFIED; if (free) { gl.deleteSync(fence); fence = null; chunk = Math.min(400, wait ? Math.max(4, chunk * .6) : chunk * 1.4); wait = 0; } else wait++; }
+        const late = simT < goal - 1e-9;
+        if (free && (late || (s.running && simT < s.tmax))) {
+          let n = late ? Math.max(1, Math.min(Math.round(chunk), Math.round((goal - simT) / s.dt))) : s.steps | 0;
+          while (n > 0) { const st = Math.min(n, 40); n -= st;
+            upd.use().set({ ...u, init: 0, A: pp.a.texs[0], X: pp.a.texs[1], steps: st, dt: s.dt, t0: simT, tmax: s.tmax }).draw(pp.b); pp.swap(); simT += s.dt * st; }
+          fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0); gl.flush();
         }
         const C = new Float32Array(MAXM * 3); sets[s.pal].forEach((c, i) => C.set(hexf(c), i * 3));
         disp.use().set({ ...u, A: pp.a.texs[0], X: pp.a.texs[1], C, now: s.colorBy === 'now' ? 1 : 0, only: +s.only, shade: s.shade, tmax: s.tmax }).draw(null);

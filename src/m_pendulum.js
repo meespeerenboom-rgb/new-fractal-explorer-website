@@ -86,65 +86,73 @@ float energy(vec4 s){
 
 /* ======================= Dubbele-slingerfractal ======================= */
 FX.register({
-  id: 'dubbele-slinger', group: 'Chaos in de natuurkunde', name: 'Dubbele-slingerfractal',
-  blurb: 'Elke pixel is een eigen dubbele slinger. Het startpunt hangt af van de plek in het beeld. Alle slingers lopen tegelijk op de GPU.',
-  info: `<p>Horizontaal staat de beginhoek <b>θ₁</b> van de bovenste arm, verticaal de beginhoek <b>θ₂</b> van de onderste arm (−π tot π, 0 = recht naar beneden). Op een scherm van 2000 × 2000 pixels zijn dat vier miljoen slingers, net als in de video van Drew's Campfire.</p>
-  <p><b>Kleur op hoeken</b> toont waar elke slinger nu hangt. Het midden blijft rustig en glad: daar zijn de bewegingen klein en voorspelbaar. Verder naar buiten scheuren de kleuren uiteen in ruis, want buurslingers lopen daar uit de pas.</p>
-  <p><b>Chaos (Lyapunov)</b> berekent bij elke slinger een "schaduwslinger" die een piepklein beetje anders begint. De afstand wordt elke stap teruggeschaald (de methode van Benettin). Het gemiddelde van log(groei) is de <i>Lyapunov-exponent</i> λ. Zwart (λ ≈ 0) betekent regelmatig, licht betekent chaotisch. Je ziet dan de <i>eilanden van stabiliteit</i> uit de 2swap-video: ook bij hoge energie zijn er slingers die zich keurig blijven herhalen.</p>
-  <p><b>Tijd tot omslaan</b> is de klassieke kaart van Heyl: hoe lang duurt het tot een arm over de top gaat? Binnen de witte lijn heeft de slinger daar te weinig energie voor; daar slaat hij nooit om. Bij het staafmodel is dat de grens 3cos θ₁ + cos θ₂ = 2.</p>
-  <p><b>Afbeelding op de hoeken</b> is de truc uit de video van Drew's Campfire. Elke slinger krijgt de kleur van een plaatje (dambord, vier vlakken, ringen of je eigen foto) op de plek van zijn <i>huidige</i> hoeken. Waar het plaatje heel blijft, is de beweging ordelijk. Waar het tot ruis vergruist, is ze chaotisch.</p>
-  <p>Bij <b>Beroemde banen</b> vind je de periodieke banen uit de 2swap-video: de Pretzel, de Shoelace en het Heart. Ze gebruiken het staafmodel, net als 2swap. Daar zijn de vaste snelheden de impulsen p₁ en p₂. Met <b>Laat horen</b> wordt de beweging geluid: hoek 1 links, hoek 2 rechts, honderden keren versneld. Een stabiele baan klinkt als een toon, een chaotische als ruis.</p>
-  <p>Klik op een pixel om die slinger (en zijn schaduw) live te zien. Scroll of knijp om in te zoomen; slepen verschuift. Elke verandering start de simulatie opnieuw.</p>
-  <p class="note">De GPU rekent in 32-bit (zo'n 7 cijfers). Onder een beeldbreedte van ongeveer 10⁻⁴ rad wordt het beeld korrelig. Integratie: Runge-Kutta 4.</p>`,
+  id: 'dubbele-slinger', group: 'Chaos in de natuurkunde', name: 'Dubbele-slingerfractal', arms: true,
+  blurb: 'Elke pixel is een eigen dubbele slinger.',
+  info: `<p><b>Elke pixel is één dubbele slinger.</b> Links-rechts bepaalt de beginhoek van de bovenste arm (θ₁, roze), onder-boven die van de onderste arm (θ₂, blauw). Alle slingers worden tegelijk losgelaten.</p>
+  <p><b>De kleur</b> laat zien hoe die slinger er nu bij hangt. Klik op een plek: op het kaartje zie je de slinger en, rechtsonder, welke kleur bij zijn hoeken hoort.</p>
+  <p><b>Gladde vlakken</b> zijn orde: buren bewegen gelijk op. <b>Ruis</b> is chaos: buren zijn elkaar kwijt.</p>
+  <p><b>Zoomen</b> zet de tijd niet terug. Het nieuwe stukje wordt opnieuw doorgerekend tot hetzelfde moment. Met de tijdbalk spring je naar elk ander moment.</p>
+  <p><b>Chaos meten.</b> Bij "Orde of chaos" loopt naast elke slinger een schaduwslinger die bijna gelijk begint. Hoe sneller die twee uiteenlopen, hoe lichter de pixel (de Lyapunov-exponent λ).</p>
+  <p><b>De witte lijn</b> is de energiegrens. Daarbinnen kan geen arm over de top.</p>
+  <p class="note">De videokaart rekent met ongeveer 7 cijfers. Onder een beeldbreedte van 10⁻⁴ rad wordt het beeld korrelig. In de chaotische delen kan de slinger op het kaartje (16 cijfers) daardoor later iets anders lopen dan zijn pixel.</p>`,
   defaults: {
     ...FX.DP.physDefaults, plane: 'tt', t1: 0, t2: 0, w1: 0, w2: 0,
-    mode: 'angles', pal: 'regenboog', spal: 'ijs', img: 'kaart', dimOut: true, posN: 120000, posSize: 1.5, legend: true, flipBg: '#000000', showPath: true, grid: false, gridN: 16, pitch: 300, orbit: '', dt: 0.01, steps: 4, res: 1, tmax: 0, eps: 1e-4, lscale: 1, flipScale: 1, contour: 'line', running: true,
+    mode: 'angles', pal: 'regenboog', spal: 'ijs', img: 'kaart', dimOut: true, posN: 120000, posSize: 1.5, legend: true, flipBg: '#000000',
+    showPath: true, card: true, lens: true, axes: true, buren: false, nbD: 4, grid: 'uit', gridN: 14, pix: false, gridDim: .75, traceT: 20,
+    pitch: 300, orbit: '', dt: 0.01, steps: 2, res: 1, eps: 1e-4, lscale: 1, contour: 'line', running: true,
   },
   params: [
-    { type: 'buttons', items: [['toggle', 'Pauze / verder'], ['restart', 'Opnieuw starten'], ['view', 'Beeld resetten']] },
-    { type: 'head', label: 'Weergave' },
-    { key: 'orbit', type: 'select', label: 'Beroemde banen (2swap)', options: [['', 'Kies een baan…'], ['pretzel', 'The Pretzel  θ₁ = 2.49, θ₂ = 0.25'], ['shoelace', 'The Shoelace  θ₁ = 2.658, θ₂ = −2.19'], ['heart', 'The Heart  θ₁ = 2.453, θ₂ = −2.7727'], ['slice', 'Plak met impuls  p₁ = 0.4, p₂ = 0.6'], ['drew', 'Terug naar de opzet van Drew (puntmassa\'s)']] },
-    { key: 'mode', type: 'select', label: 'Kleur op', options: [['img', 'Afbeelding op de huidige hoeken (Drew)'], ['six', 'Zes afbeeldingen tegelijk (Drew)'], ['pos', 'Waar zijn ze nu? Alle posities als punten'], ['angles', 'Hoeken θ₁ en θ₂ (2D-kleurkaart)'], ['a2', 'Hoek onderste arm θ₂'], ['a1', 'Hoek bovenste arm θ₁'], ['lyap', 'Chaos: Lyapunov-exponent'], ['flip', 'Tijd tot eerste keer omslaan'], ['heyl', 'Omslaan, kleuren van Heyl'], ['flips', 'Aantal keer omgeslagen'], ['energy', 'Energiefout (controle)']] },
-    { key: 'img', type: 'select', label: 'Afbeelding', options: [['kaart', '2D-kleurkaart'], ['vlakken', 'Vier vlakken'], ['dambord', 'Dambord'], ['ringen', 'Ringen'], ['wiel', 'Kleurwiel met wit midden (2swap)'], ['rand', 'Wit met rode rand'], ['eigen', 'Eigen afbeelding…']], show: s => s.mode === 'img' || s.mode === 'pos' },
+    { type: 'buttons', items: [['toggle', ''], ['restart', ''], ['view', '']] },
+    { type: 'scenes', items: [['scene:ontstaan', 'Zo ontstaat het beeld', 'dubbele-slinger--ontstaan'], ['scene:sporen', 'Sporengalerij', 'dubbele-slinger--sporen'], ['scene:punten', 'Slingers als stofwolk', 'dubbele-slinger--punten'], ['scene:chaos', 'Orde of chaos', 'dubbele-slinger--chaos']] },
+    { key: 'mode', type: 'select', label: 'Kleur op', options: [['angles', 'Huidige hoeken'], ['img', 'Plaatje op de hoeken (Drew)'], ['six', 'Zes plaatjes tegelijk (Drew)'], ['pos', 'Stofwolk: waar zijn ze nu?'], ['a1', 'Alleen bovenste arm'], ['a2', 'Alleen onderste arm'], ['lyap', 'Orde of chaos'], ['flip', 'Tijd tot omslaan'], ['heyl', 'Tijd tot omslaan, kleuren van Heyl'], ['flips', 'Aantal keer omgeslagen'], ['energy', 'Rekenfout in de energie']] },
+    { key: 'img', type: 'select', label: 'Plaatje', options: [['kaart', 'Kleurkaart'], ['vlakken', 'Vier vlakken'], ['dambord', 'Dambord'], ['ringen', 'Ringen'], ['wiel', 'Kleurwiel (2swap)'], ['rand', 'Wit met rode rand'], ['eigen', 'Eigen plaatje…']], show: s => s.mode === 'img' || s.mode === 'pos' },
+    { type: 'slot', key: 'upload', show: s => (s.mode === 'img' || s.mode === 'pos') && s.img === 'eigen' },
     { key: 'posN', type: 'range', label: 'Aantal punten', min: 5000, max: 2000000, step: 1, int: true, log: true, show: s => s.mode === 'pos' },
     { key: 'posSize', type: 'range', label: 'Puntgrootte', min: 1, max: 6, step: 0.5, show: s => s.mode === 'pos' },
-    { type: 'note', label: 'Elk punt is één slinger. Hij staat op zijn huidige hoeken en heeft de kleur van de plek waar hij begon. Eerst schuift het raster langzaam, dan wordt alles door elkaar geroerd.', show: s => s.mode === 'pos' },
-    { type: 'slot', key: 'upload', show: s => (s.mode === 'img' || s.mode === 'pos') && s.img === 'eigen' },
     { key: 'pal', type: 'select', label: 'Palet', options: FX.palNames('cyc'), show: s => ['angles', 'a1', 'a2'].includes(s.mode) || ((s.mode === 'img' || s.mode === 'pos') && s.img === 'kaart') },
     { key: 'spal', type: 'select', label: 'Palet', options: FX.palNames('seq'), show: s => ['lyap', 'flip', 'flips', 'energy'].includes(s.mode) },
-    { key: 'lscale', type: 'range', label: 'Chaos-contrast', min: 0.05, max: 10, step: 0.01, log: true, show: s => s.mode === 'lyap' },
-    { key: 'eps', type: 'range', label: 'Afstand schaduwslinger', min: 1e-6, max: 1e-2, log: true, show: s => s.mode === 'lyap' },
+    { key: 'lscale', type: 'range', label: 'Contrast', min: 0.05, max: 10, step: 0.01, log: true, show: s => s.mode === 'lyap' },
     { key: 'flipBg', type: 'color', label: 'Kleur voor "nooit omgeslagen"', show: s => ['flip', 'flips'].includes(s.mode) },
-    { key: 'contour', type: 'select', label: 'Gebied waar omslaan onmogelijk is', options: [['none', 'Niet tonen'], ['line', 'Grenslijn'], ['fill', 'Rood kleuren (zoals 2swap)']] },
-    { key: 'showPath', type: 'check', label: 'Baan van de gekozen slinger over de kaart tekenen' },
-    { key: 'dimOut', type: 'check', label: 'Buiten −π…π donkerder maken (uit = periodiek herhalen, zoals 2swap)' },
-    { key: 'legend', type: 'check', label: 'Kleurlegenda tonen', show: s => ['lyap', 'flip', 'flips', 'heyl'].includes(s.mode) },
-    { key: 'grid', type: 'check', label: 'Raster van kleine slingers tonen (zoals Drew)' },
-    { key: 'gridN', type: 'range', label: 'Slingers per rij', min: 4, max: 40, step: 1, int: true, show: s => s.grid },
-    { key: 'res', type: 'range', label: 'Resolutie (× schermpixels)', min: 0.125, max: 2, step: 0.125 },
-    { type: 'head', label: 'Beginvoorwaarden' },
-    { key: 'plane', type: 'select', label: 'Assen van het beeld', options: [['tt', 'θ₁ × θ₂ (hoeken)'], ['t1w1', 'θ₁ × ω₁'], ['t2w2', 'θ₂ × ω₂'], ['t1w2', 'θ₁ × ω₂'], ['ww', 'ω₁ × ω₂ (snelheden)']] },
-    { key: 't1', type: 'range', label: 'Vaste θ₁', min: -3.1416, max: 3.1416, step: 0.001, show: s => !['tt', 't1w1', 't1w2'].includes(s.plane) },
-    { key: 't2', type: 'range', label: 'Vaste θ₂', min: -3.1416, max: 3.1416, step: 0.001, show: s => !['tt', 't2w2'].includes(s.plane) },
-    { type: 'note', label: 'Bij het staafmodel zijn ω₁ en ω₂ hieronder de impulsen p₁ en p₂, zoals in de 2swap-video.', show: s => s.rod },
-    { key: 'w1', type: 'range', label: 'Vaste ω₁ / p₁', min: -10, max: 10, step: 0.01, show: s => !['t1w1', 'ww'].includes(s.plane) },
-    { key: 'w2', type: 'range', label: 'Vaste ω₂ / p₂', min: -10, max: 10, step: 0.01, show: s => !['t2w2', 'ww', 't1w2'].includes(s.plane) },
-    ...FX.DP.physParams,
-    { type: 'head', label: 'Simulatie' },
-    { key: 'dt', type: 'range', label: 'Tijdstap dt', min: 0.0005, max: 0.05, step: 0.0001, log: true },
-    { key: 'steps', type: 'range', label: 'Stappen per frame', min: 1, max: 200, step: 1, int: true, log: true },
-    { key: 'tmax', type: 'range', label: 'Stop bij tijd (0 = nooit)', min: 0, max: 500, step: 1 },
-    { type: 'head', label: 'Geselecteerde slinger' },
+    { key: 'contour', type: 'select', label: 'Energiegrens', options: [['none', 'Verbergen'], ['line', 'Witte lijn'], ['fill', 'Rood vlak (2swap)']] },
+    { key: 'legend', type: 'check', label: 'Legenda', show: s => ['lyap', 'flip', 'flips', 'heyl'].includes(s.mode) },
+    { key: 'axes', type: 'check', label: 'Assen met armpjes' },
+    { key: 'dimOut', type: 'check', label: 'Herhalingen buiten ±π dimmen' },
+    { type: 'head', label: 'Slinger' },
+    { key: 'card', type: 'check', label: 'Slingerkaartje in beeld' },
+    { key: 'lens', type: 'check', label: 'Slinger bij de muis tonen' },
+    { key: 'showPath', type: 'check', label: 'Baan over de fractal tekenen' },
+    { key: 'buren', type: 'check', label: 'Acht buurslingers meelaten lopen' },
+    { key: 'nbD', type: 'range', label: 'Afstand tot de buren (pixels)', min: 0.01, max: 50, step: 0.01, log: true, show: s => s.buren },
+    { key: 'orbit', type: 'select', label: 'Beroemde banen (2swap)', options: [['', 'Kies een baan'], ['pretzel', 'Pretzel'], ['shoelace', 'Shoelace'], ['heart', 'Heart'], ['slice', 'Met beginvaart'], ['drew', 'Terug naar puntmassa\'s']] },
     { type: 'slot', key: 'insp' },
     { type: 'buttons', items: [['listen', 'Laat horen'], ['stopaudio', 'Stil']] },
-    { key: 'pitch', type: 'range', label: 'Versnelling van het geluid', min: 30, max: 2000, step: 1, int: true, log: true },
+    { key: 'pitch', type: 'range', label: 'Toonhoogte', min: 30, max: 2000, step: 1, int: true, log: true },
+    { type: 'head', label: 'Raster' },
+    { key: 'grid', type: 'select', label: 'Raster over de fractal', options: [['uit', 'Geen'], ['slingers', 'Bewegende slingers'], ['sporen', 'Sporen (galerij)'], ['beide', 'Sporen en slingers']] },
+    { key: 'pix', type: 'check', label: 'Eén kleurvak per slinger' },
+    { key: 'gridN', type: 'range', label: 'Slingers per rij', min: 4, max: 48, step: 1, int: true },
+    { key: 'traceT', type: 'range', label: 'Lengte van het spoor (s)', min: 2, max: 120, step: 1, log: true, show: s => s.grid === 'sporen' || s.grid === 'beide' },
+    { key: 'gridDim', type: 'range', label: 'Fractal dimmen', min: 0, max: 1, step: 0.01, show: s => s.grid === 'sporen' || s.grid === 'beide' },
+    { type: 'head', label: 'Start' },
+    { key: 'plane', type: 'select', label: 'Assen van het beeld', options: [['tt', 'Hoek θ₁ en hoek θ₂'], ['t1w1', 'Hoek θ₁ en snelheid ω₁'], ['t2w2', 'Hoek θ₂ en snelheid ω₂'], ['t1w2', 'Hoek θ₁ en snelheid ω₂'], ['ww', 'Snelheid ω₁ en snelheid ω₂']] },
+    { key: 't1', type: 'range', label: 'Beginhoek θ₁', min: -3.1416, max: 3.1416, step: 0.001, show: s => !['tt', 't1w1', 't1w2'].includes(s.plane) },
+    { key: 't2', type: 'range', label: 'Beginhoek θ₂', min: -3.1416, max: 3.1416, step: 0.001, show: s => !['tt', 't2w2'].includes(s.plane) },
+    { type: 'note', label: 'Bij massieve staven zijn dit de impulsen p₁ en p₂.', show: s => s.rod },
+    { key: 'w1', type: 'range', label: 'Beginsnelheid ω₁', min: -10, max: 10, step: 0.01, show: s => !['t1w1', 'ww'].includes(s.plane) },
+    { key: 'w2', type: 'range', label: 'Beginsnelheid ω₂', min: -10, max: 10, step: 0.01, show: s => !['t2w2', 'ww', 't1w2'].includes(s.plane) },
+    ...FX.DP.physParams,
+    { type: 'head', label: 'Rekenen' },
+    { key: 'res', type: 'range', label: 'Resolutie', min: 0.125, max: 2, step: 0.125 },
+    { key: 'dt', type: 'range', label: 'Tijdstap', min: 0.0005, max: 0.05, step: 0.0001, log: true },
+    { key: 'steps', type: 'range', label: 'Stappen per beeld', min: 1, max: 60, step: 1, int: true, log: true },
+    { key: 'eps', type: 'range', label: 'Afstand schaduwslinger', min: 1e-6, max: 1e-2, log: true },
   ],
   create(ctx) {
-    const s = ctx.s, el = ctx.el;
+    const s = ctx.s, el = ctx.el, TAU = 2 * Math.PI, C1 = '#ff4fb0', C2 = '#45b0ff';
     const cv = document.createElement('canvas'), ov = document.createElement('canvas');
     ov.className = 'overlay'; el.append(cv, ov);
     const gl = FX.gl.create(cv); FX.gl.needFloat(gl);
-    const view = new FX.View2D(0, 0, Math.PI);
+    const view = new FX.View2D(0, 0, Math.PI * 1.04);
     if (s._view) view.set(...s._view);
     const upd = FX.gl.program(gl, FX.GLSL_HEAD + FX.DP.glsl + `
 uniform sampler2D A,B,X; uniform int init, lyap; uniform vec4 view, base; uniform int plane;
@@ -177,16 +185,22 @@ void main(){
   }
   oA=s; oB=sh; oX=x;
 }`);
-    const disp = FX.gl.program(gl, FX.GLSL_HEAD + `
-uniform sampler2D A,X,pal,img,atlas; uniform int mode, contour, plane, dimOut; uniform float t, lscale, Emin, flipScale; uniform vec4 view; uniform vec3 flipBg;
+
+    const disp = FX.gl.program(gl, FX.GLSL_HEAD + FX.DP.glsl + `
+uniform sampler2D A,X,pal,img,atlas; uniform int mode, contour, plane, dimOut; uniform float t, lscale, Emin, flipScale, cellLine; uniform vec4 view, simV; uniform vec3 flipBg; uniform vec2 cells;
 out vec4 o;
 vec3 pc(float x){ return texture(pal,vec2(x,.5)).rgb; }
+/* van plek op het scherm naar plek in de berekende toestand (die mag van een eerdere weergave zijn) */
+vec2 su(vec2 u){ return (view.xy+(u*2.-1.)*view.zw-simV.xy)/simV.zw*.5+.5; }
+bool uit(vec2 u){ return any(lessThan(u,vec2(0.)))||any(greaterThan(u,vec2(1.))); }
 void main(){
-  if(mode==9){ vec2 tl=floor(uv*vec2(3.,2.)), lu=fract(uv*vec2(3.,2.)); vec4 s2=texture(A,lu); vec2 iu=fract(vec2(s2.x,-s2.y)/TAU+.5);
+  if(mode==9){ vec2 tl=floor(uv*vec2(3.,2.)), lu=fract(uv*vec2(3.,2.)), q=su(lu); if(uit(q)){o=vec4(.06,.06,.07,1.);return;} vec4 s2=texture(A,q); vec2 iu=fract(vec2(s2.x,-s2.y)/TAU+.5);
     vec2 e=min(lu,1.-lu); float edge=smoothstep(0.,.006,min(e.x*3.,e.y*2.));
     o=vec4(texture(atlas,vec2((tl.x+iu.x)/3.,(1.-tl.y+iu.y)/2.)).rgb*edge,1.); return; }
-  vec4 s=texture(A,uv), x=texture(X,uv); vec3 c;
-  if(mode==8){ c=texture(img, vec2(s.x, -s.y)/TAU+.5).rgb; }
+  vec2 uc = cells.x>0. ? (floor(uv*cells)+.5)/cells : uv, sv=su(uc);
+  if(uit(sv)){ o=vec4(.06,.06,.07,1.); return; }
+  vec4 s=texture(A,sv), x=texture(X,sv); vec3 c;
+  if(mode==8) c=texture(img, vec2(s.x, -s.y)/TAU+.5).rgb;
   else if(mode==0){ c=pc(s.y/TAU+.5); float v=cos(s.x); c = v>0. ? mix(c,vec3(1.),v*.55) : mix(c,vec3(0.),-v*.75); }
   else if(mode==1) c=pc(s.y/TAU+.5);
   else if(mode==2) c=pc(s.x/TAU+.5);
@@ -194,14 +208,16 @@ void main(){
   else if(mode==4){ c = x.x<0. ? flipBg : pc(clamp(1.-log(1.+x.x)/log(1.+max(t,1.)*1.0001),0.,1.)*.92+.08); }
   else if(mode==5){ float f=x.x*flipScale; c = x.x<0. || f>=10000. ? vec3(0.) : f<10. ? vec3(.1,.75,.25) : f<100. ? vec3(.85,.15,.15) : f<1000. ? vec3(.6,.2,.75) : vec3(.15,.35,.9); }
   else if(mode==6){ c = x.w<.5 ? flipBg : pc(clamp(log(1.+x.w)/log(1.+max(t,1.)),0.,1.)*.9+.1); }
-  else { float e=abs(energy_err(x.y,s)); c=pc(clamp((log(e+1e-12)/log(10.)+8.)/8.,0.,1.)); }
-  vec2 q=view.xy+(uv*2.-1.)*view.zw; bool ax=plane==0||plane==1||plane==4, ay=plane==0||plane==2;
-  if(dimOut==1 && ((ax&&abs(q.x)>PI)||(ay&&abs(q.y)>PI))) c*=.4;
-  if(contour==2 && x.y<Emin) c=mix(c,vec3(.8,.05,.08),.6);
-  if(contour==1){ float f=x.y-Emin, w=fwidth(f); c=mix(c,vec3(1.),(1.-smoothstep(0.,1.5*w,abs(f)))*.85); }
+  else { float e=abs(energy(s)-x.y)/max(abs(x.y),1.); c=pc(clamp((log(e+1e-12)/log(10.)+8.)/8.,0.,1.)); }
+  vec2 q=view.xy+(uc*2.-1.)*view.zw; bool ax=plane==0||plane==1||plane==4, ay=plane==0||plane==2;
+  if(dimOut==1 && ((ax&&abs(q.x)>PI)||(plane==0&&abs(q.y)>PI)||(plane==2&&abs(q.x)>PI))) c*=.4;
+  if(cells.x>0.){ vec2 f=fract(uv*cells), e=min(f,1.-f)/fwidth(uv*cells); c*=mix(1.,smoothstep(.0,1.6,min(e.x,e.y)),cellLine); }
+  else {
+    if(contour==2 && x.y<Emin) c=mix(c,vec3(.8,.05,.08),.6);
+    if(contour==1){ float f=x.y-Emin, w=fwidth(f); c=mix(c,vec3(1.),(1.-smoothstep(0.,1.5*w,abs(f)))*.85); }
+  }
   o=vec4(c,1.);
-}`.replace('float e=abs(energy_err(x.y,s));', 'float e=abs(energy(s)-x.y)/max(abs(x.y),1.);').replace('out vec4 o;', FX.DP.glsl + '\nout vec4 o;'));
-
+}`);
     const PTS = FX.gl.program(gl, `#version 300 es
 precision highp float; precision highp int; precision highp sampler2D;
 in vec3 col; out vec4 o; uniform float alpha; void main(){ vec2 d=gl_PointCoord-.5; if(dot(d,d)>.25) discard; o=vec4(col,alpha); }`, `#version 300 es
@@ -216,22 +232,34 @@ void main(){
   vec2 q0=simV.xy+((vec2(ip)+.5)/res*2.-1.)*simV.zw;
   col=texture(img, vec2(q0.x,-q0.y)/TAU+.5).rgb;
 }`);
-    let pp = null, W = 0, H = 0, simT = 0, simView = [0, 0, 1, 1], palTex = null, palKey = '', dirty = true, sel = s._sel || null, cpu = null;
+
+    /* leest de toestand van enkele punten terug: het raster en de slinger bij de muis lopen zo exact gelijk met hun pixel */
+    const SAMP = FX.gl.program(gl, FX.GLSL_HEAD + `
+uniform sampler2D A; uniform vec4 view, simV; uniform vec2 n; out vec4 o;
+void main(){ vec2 u=gl_FragCoord.xy/n, q=(view.xy+(u*2.-1.)*view.zw-simV.xy)/simV.zw*.5+.5;
+  o = any(lessThan(q,vec2(0.)))||any(greaterThan(q,vec2(1.))) ? vec4(1e9) : texture(A,q); }`);
+    class Reader {
+      constructor() { this.w = this.h = 0; this.f = null; this.data = null; this.sync = null; this.pbo = gl.createBuffer(); }
+      size(w, h) { if (w === this.w && h === this.h) return; if (this.sync) { gl.deleteSync(this.sync); this.sync = null; } FX.gl.freeFB(gl, this.f); this.w = w; this.h = h; this.f = FX.gl.fbo(gl, [FX.gl.tex(gl, w, h)], w, h); this.data = null;
+        gl.bindBuffer(gl.PIXEL_PACK_BUFFER, this.pbo); gl.bufferData(gl.PIXEL_PACK_BUFFER, w * h * 16, gl.STREAM_READ); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null); }
+      run(v) {
+        if (this.sync) {
+          const st = gl.clientWaitSync(this.sync, 0, 0); if (st !== gl.ALREADY_SIGNALED && st !== gl.CONDITION_SATISFIED) return;
+          gl.deleteSync(this.sync); this.sync = null; const d = new Float32Array(this.w * this.h * 4);
+          gl.bindBuffer(gl.PIXEL_PACK_BUFFER, this.pbo); gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, d); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null); this.data = d;
+        }
+        SAMP.use().set({ A: cur.f.texs[0], view: v, simV: cur.view, n: [this.w, this.h] }).draw(this.f);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, this.f.fb); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, this.pbo); gl.readPixels(0, 0, this.w, this.h, gl.RGBA, gl.FLOAT, 0); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null); gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        this.sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0); gl.flush();
+      }
+    }
+    const gridR = new Reader(), hovR = new Reader();
+    let W = 0, H = 0, palTex = null, palKey = '', sel = s._sel || (s.plane === 'tt' ? [2.0, 1.3] : null), hov = null, build = null;
     const modeIdx = { six: 9, pos: 10, img: 8, angles: 0, a2: 1, a1: 2, lyap: 3, flip: 4, heyl: 5, flips: 6, energy: 7 };
     const planeIdx = { tt: 0, t1w1: 1, t2w2: 2, ww: 3, t1w2: 4 };
-
-    /* inspecteur: kleine canvas met de geselecteerde slinger */
-    const slot = ctx.slot('insp');
-    slot.innerHTML = `<canvas class="insp" width="560" height="400"></canvas><canvas class="insp" width="560" height="150" style="margin-top:6px"></canvas><p class="note" id="dp-ro">Klik in het beeld om een slinger te kiezen.</p>`;
-    const [ic, gcv] = slot.querySelectorAll('canvas'), ix = ic.getContext('2d'), gx2 = gcv.getContext('2d'), ro = slot.querySelector('#dp-ro');
-    function drawAngles() {
-      const w = gcv.width, h = gcv.height; gx2.fillStyle = '#0b0c10'; gx2.fillRect(0, 0, w, h);
-      gx2.strokeStyle = 'rgba(255,255,255,.12)'; gx2.beginPath(); gx2.moveTo(0, h / 2); gx2.lineTo(w, h / 2); gx2.stroke();
-      gx2.font = '11px sans-serif'; gx2.fillStyle = '#ff5ad2'; gx2.fillText('θ₁', 6, 14); gx2.fillStyle = '#4fd8ff'; gx2.fillText('θ₂', 26, 14); gx2.fillStyle = '#9aa0ad'; gx2.fillText('hoek tegen de tijd (−π … π)', 48, 14);
-      if (!cpu || !cpu.trail2) return; const T = cpu.trail2.slice(-560);
-      for (const [k, col] of [[0, '#ff5ad2'], [1, '#4fd8ff']]) { gx2.strokeStyle = col; gx2.lineWidth = 1.4; gx2.beginPath(); let pv = null;
-        T.forEach((q, i) => { const X = w - T.length + i, Y = h / 2 - q[k] / Math.PI * (h / 2 - 8); if (pv !== null && Math.abs(q[k] - pv) < 3) gx2.lineTo(X, Y); else gx2.moveTo(X, Y); pv = q[k]; }); gx2.stroke(); }
-    }
+    const label = { tt: ['θ₁', 'θ₂'], t1w1: ['θ₁', 'ω₁'], t2w2: ['θ₂', 'ω₂'], ww: ['ω₁', 'ω₂'], t1w2: ['θ₁', 'ω₂'] };
+    const wrap = a => a - TAU * Math.floor((a + Math.PI) / TAU);
+    const vec = () => view.vec(ctx.cw(), ctx.ch());
 
     /* afbeeldingen voor de modus "afbeelding op de huidige hoeken" */
     let imgTex = null, ownImg = null;
@@ -267,22 +295,173 @@ void main(){
       atlasTex = upload(atlasTex, a, gl.CLAMP_TO_EDGE);
     }
     const up = ctx.slot('upload');
-    if (up) { up.innerHTML = `<label class="note">Kies een afbeelding: <input type="file" accept="image/*"></label>`;
-      up.querySelector('input').addEventListener('change', e => { const f = e.target.files[0]; if (!f) return; const im = new Image(); im.onload = () => { ownImg = im; makeImg(); restart(); }; im.src = URL.createObjectURL(f); }); }
+    if (up) { up.innerHTML = `<label class="note"><input type="file" accept="image/*"></label>`;
+      up.querySelector('input').addEventListener('change', e => { const f = e.target.files[0]; if (!f) return; const im = new Image(); im.onload = () => { ownImg = im; makeImg(); }; im.src = URL.createObjectURL(f); }); }
     makeImg();
 
-    /* raster van kleine slingers (CPU, 64-bit) */
-    let grid = [];
-    function initGrid() {
-      grid = []; if (!s.grid) return;
-      const n = s.gridN | 0, v = view.vec(ctx.cw(), ctx.ch()), a = ctx.cw() / ctx.ch();
-      const nx = Math.max(2, Math.round(n * Math.max(1, a))), ny = Math.max(2, Math.round(n / Math.min(1, a)));
-      for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
-        const fx = (i + .5) / nx, fy = (j + .5) / ny;
-        grid.push({ fx, fy, st: FX.DP.ic(s, v[0] + (fx * 2 - 1) * v[2], v[1] + (1 - fy * 2) * v[3]) });
+
+    /* ---------- rekenmotor: `cur` is de getoonde toestand, `job` rekent een nieuwe weergave door tot stap K ---------- */
+    let cur = null, job = null, K = 0, pool = [], fence = null, late = 0, spent = 0, lastDt = s.dt, rate = 2e7, needL = false;
+    const LO = 4, sizes = lo => lo ? [Math.max(1, Math.ceil(W / LO)), Math.max(1, Math.ceil(H / LO))] : [W, H];
+    const fits = f => [0, 1].some(l => { const [w, h] = sizes(l); return f.w === w && f.h === h; });
+    function alloc(w, h) { const i = pool.findIndex(f => f.w === w && f.h === h); if (i >= 0) return pool.splice(i, 1)[0]; return FX.gl.fbo(gl, [0, 1, 2].map(() => FX.gl.tex(gl, w, h)), w, h); }
+    function release(f) { if (f) fits(f) ? pool.push(f) : FX.gl.freeFB(gl, f); }
+    function physU() { const p = FX.DP.params(s); return { P: [p.m1, p.m2, p.l1, p.l2], g: p.g, damp: p.damp, rod: s.rod ? 1 : 0 }; }
+    const cfg = () => { const p = FX.DP.params(s); return [p.m1, p.m2, p.l1, p.l2, p.g, p.damp, +s.rod, s.plane, s.t1, s.t2, s.w1, s.w2, s.dt, needL ? s.eps : 0].join(); };
+    function start(lo, key, v) {
+      const [w, h] = sizes(lo), f = alloc(w, h);
+      upd.use().set({ ...physU(), init: 1, view: v, base: [s.t1, s.t2, s.w1, s.w2], plane: planeIdx[s.plane], eps: s.eps }).draw(f);
+      return { f, k: 0, view: v, key, lo };
+    }
+    function advance(S, n) {
+      while (n > 0) { /* korte pakketjes: zo blijft het scherm vloeiend */
+        const m = Math.min(n, 64), out = alloc(S.f.w, S.f.h);
+        upd.use().set({ ...physU(), init: 0, A: S.f.texs[0], B: S.f.texs[1], X: S.f.texs[2], lyap: needL ? 1 : 0, dt: s.dt, eps: s.eps, steps: m, t0: S.k * s.dt }).draw(out);
+        release(S.f); S.f = out; S.k += m; n -= m; spent += S.f.w * S.f.h * m;
       }
     }
-    function stepGrid(n) { const P = FX.DP.params(s); for (const g of grid) for (let i = 0; i < n; i++) FX.DP.rk4(g.st, P, s.dt, s.rod); }
+    const dropJob = () => { if (job) { release(job.f); job = null; } };
+    function compute() {
+      if (s.mode === 'lyap') needL = true;
+      const v = vec(), c = cfg(), key = c + '|' + v.join();
+      s._view = [view.cx, view.cy, view.h];
+      if (fence) {
+        const st = gl.clientWaitSync(fence, 0, 0);
+        if (st !== gl.ALREADY_SIGNALED && st !== gl.CONDITION_SATISFIED) { if (++late === 2) rate = Math.max(5e5, rate * .6); return; }
+        gl.deleteSync(fence); fence = null; if (late === 0 && spent >= rate * .5) rate = Math.min(6e9, rate * 1.3); late = 0;
+      }
+      spent = 0;
+      if (!cur) { cur = start(false, key, v); }
+      if (job && (job.k > K || (job.key !== key && !job.lo) || job.cfg !== c)) dropJob();
+      const stale = cur.key !== key || cur.k > K;
+      if (!job && (stale || cur.lo)) { const lo = stale && W * H * K > rate * 2; job = start(lo, key, v); job.cfg = c; }
+      const S = job || cur, px = S.f.w * S.f.h;
+      if (S.k < K) advance(S, Math.min(K - S.k, Math.max(1, Math.floor(rate / px))));
+      if (job && job.k >= K) { release(cur.f); cur = job; job = null; }
+      if (!job && !cur.lo && cur.key === key && cur.k === K && s.running && !drag) { K += s.steps | 0; advance(cur, Math.min(K - cur.k, Math.max(1, Math.floor(rate / px)))); }
+      if (spent) { fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0); gl.flush(); }
+    }
+    function restart() { K = 0; needL = s.mode === 'lyap'; dropJob(); if (cur) release(cur.f); cur = null; cpu = null; }
+    function size() {
+      const r = ctx.size(s.res), k = Math.min(1, Math.sqrt(3.2e6 * Math.max(1, s.res * s.res) / (r.w * r.h)));
+      W = Math.max(1, Math.round(r.w * k)); H = Math.max(1, Math.round(r.h * k));
+      cv.width = Math.min(Math.round(r.cw * r.dpr), W * 4); cv.height = Math.min(Math.round(r.ch * r.dpr), H * 4); ov.width = r.cw * r.dpr; ov.height = r.ch * r.dpr;
+      dropJob(); pool.forEach(f => FX.gl.freeFB(gl, f)); pool = []; if (cur && !fits(cur.f)) cur.key = '';
+    }
+
+    /* ---------- de gekozen slinger, 64-bit op de CPU ---------- */
+    let cpu = null, drag = null;
+    const planeXY = v => ({ tt: [wrap(v[0]), wrap(v[1])], t1w1: [wrap(v[0]), v[2]], t2w2: [wrap(v[1]), v[3]], ww: [v[2], v[3]], t1w2: [wrap(v[0]), v[3]] }[s.plane]);
+    const startState = () => FX.DP.ic(s, sel[0], sel[1]);
+    function syncCPU() {
+      if (!sel) { cpu = null; return; }
+      const d = s.nbD * view.upp(ctx.ch()), key = [cfg(), sel, s.eps, s.buren && d].join('|');
+      if (!cpu || cpu.key !== key || cpu.k > K) {
+        const P = FX.DP.params(s), a = startState(), b = a.slice(); b[0] += s.eps * .5; b[1] -= s.eps * .5; b[2] += s.eps * .5; b[3] -= s.eps * .5;
+        cpu = { key, a, b, P, k: 0, path: [[wrap(a[0]), wrap(a[1]), ...planeXY(a)]], flipT: -1, lsum: 0, nb: s.buren ? Array.from({ length: 8 }, (_, i) => FX.DP.ic(s, sel[0] + Math.cos(i * TAU / 8) * d, sel[1] + Math.sin(i * TAU / 8) * d)) : [] };
+      }
+      const t0 = performance.now();
+      while (cpu.k < K && performance.now() - t0 < 10) for (let q = 0; q < 20 && cpu.k < K; q++) {
+        const n = Math.min(4, K - cpu.k);
+        for (let i = 0; i < n; i++) {
+          FX.DP.rk4(cpu.a, cpu.P, s.dt, s.rod); FX.DP.rk4(cpu.b, cpu.P, s.dt, s.rod); for (const v of cpu.nb) FX.DP.rk4(v, cpu.P, s.dt, s.rod);
+          if (cpu.flipT < 0 && (Math.abs(cpu.a[0]) > Math.PI || Math.abs(cpu.a[1]) > Math.PI)) cpu.flipT = (cpu.k + i + 1) * s.dt;
+          const df = [0, 1, 2, 3].map(k => cpu.b[k] - cpu.a[k]), L = Math.hypot(...df);
+          if (L > 0) { cpu.lsum += Math.log(L / s.eps); for (let k = 0; k < 4; k++) cpu.b[k] = cpu.a[k] + df[k] * s.eps / L; }
+        }
+        cpu.k += n; cpu.path.push([wrap(cpu.a[0]), wrap(cpu.a[1]), ...planeXY(cpu.a)]); if (cpu.path.length > 6000) cpu.path.splice(0, 500);
+      }
+    }
+
+    /* welke kleur hoort bij welke hoeken? */
+    const KM = 128, kc = document.createElement('canvas'); kc.width = kc.height = KM; const kx = kc.getContext('2d', { willReadFrequently: true }); let kd = null, kKey = '';
+    function keyMap() {
+      const kind = { img: s.img, pos: s.img, six: 'kaart', angles: 'kaart', a1: 'a1', a2: 'a2' }[s.mode] || '', key = kind + s.pal + (ownImg ? ownImg.src : '');
+      if (key === kKey) return; kKey = key; kd = null; if (!kind) return;
+      if (kind[0] === 'a') { const p = FX.palData('cyc', s.pal, KM); for (let i = 0; i < KM; i++) { kx.fillStyle = `rgb(${p[i * 4]},${p[i * 4 + 1]},${p[i * 4 + 2]})`; kind === 'a1' ? kx.fillRect(i, 0, 1, KM) : kx.fillRect(0, KM - 1 - i, KM, 1); } }
+      else paintImg(kx, KM, kind);
+      kd = kx.getImageData(0, 0, KM, KM).data;
+    }
+    const colAt = (a, b) => { if (!kd) return '#ffffff'; const i = Math.min(KM - 1, Math.floor((wrap(a) / TAU + .5) * KM)), j = Math.min(KM - 1, Math.floor((.5 - wrap(b) / TAU) * KM)), k = (Math.max(0, j) * KM + Math.max(0, i)) * 4; return `rgb(${kd[k]},${kd[k + 1]},${kd[k + 2]})`; };
+
+    /* slinger tekenen in vaste kleuren: arm 1 roze, arm 2 blauw */
+    function pend(x, ox, oy, sc, a, b, P, w, o = {}) {
+      const x1 = ox + Math.sin(a) * P.l1 * sc, y1 = oy + Math.cos(a) * P.l1 * sc, x2 = x1 + Math.sin(b) * P.l2 * sc, y2 = y1 + Math.cos(b) * P.l2 * sc;
+      x.lineCap = 'round'; x.lineWidth = w; x.strokeStyle = o.c || C1; x.beginPath(); x.moveTo(ox, oy); x.lineTo(x1, y1); x.stroke(); x.strokeStyle = o.c || C2; x.beginPath(); x.moveTo(x1, y1); x.lineTo(x2, y2); x.stroke();
+      if (o.bob) { x.fillStyle = '#fff'; x.beginPath(); x.arc(x1, y1, w * 1.5, 0, 7); x.fill(); x.fillStyle = o.bob; x.beginPath(); x.arc(x2, y2, w * 2.1, 0, 7); x.fill(); x.lineWidth = Math.max(1, w * .4); x.strokeStyle = '#fff'; x.stroke(); }
+      return [x1, y1, x2, y2];
+    }
+
+    /* ---------- slingerkaartje: versleepbare slinger met de kleurkaart erbij ---------- */
+    const card = document.createElement('div'); card.className = 'pcard';
+    card.innerHTML = `<canvas aria-label="Gekozen slinger. Sleep een arm om een ander begin te kiezen."></canvas><button class="x" type="button" aria-label="Kaartje verbergen"><svg viewBox="0 0 20 20"><path d="m6 6 8 8M14 6l-8 8"/></svg></button><dl class="ro"><dt>begin</dt><dd><span class="t1"></span>&ensp;<span class="t2"></span></dd><dt>gedrag</dt><dd class="g"></dd></dl>`;
+    el.append(card);
+    const pc = card.querySelector('canvas'), px2 = pc.getContext('2d'), r1 = card.querySelector('.t1'), r2 = card.querySelector('.t2'), rg = card.querySelector('.g');
+    card.querySelector('.x').addEventListener('click', () => { s.card = false; ctx.sync(); });
+    let geo = null, cardC = '#fff';
+    function drawCard() {
+      card.hidden = !s.card || !sel || !!(build && build.n); if (card.hidden) return;
+      const d = ctx.dpr(), cw = pc.clientWidth || 200, chh = Math.round(cw * .92); if (pc.width !== Math.round(cw * d)) { pc.width = Math.round(cw * d); pc.height = Math.round(chh * d); }
+      const x = px2; x.setTransform(d, 0, 0, d, 0, 0); x.fillStyle = '#0a0a0d'; x.fillRect(0, 0, cw, chh);
+      const st0 = startState(), P = FX.DP.params(s), a = drag ? st0 : cpu ? cpu.a : st0, ks = Math.round(cw * .33), sc = Math.min(cw * .46, chh * .46) / (P.l1 + P.l2), ox = cw * .46, oy = chh * .47;
+      cardC = colAt(a[0], a[1]);
+      if (cpu && !drag) { const N = cpu.path.length, m = Math.max(1, N - 700); for (let i = m; i < N; i += 1) { const p = cpu.path[i - 1], q = cpu.path[i]; x.strokeStyle = colAt(q[0], q[1]); x.globalAlpha = (i - m) / (N - m) * .85; x.lineWidth = 1.4; x.beginPath(); x.moveTo(ox + (Math.sin(p[0]) * P.l1 + Math.sin(p[1]) * P.l2) * sc, oy + (Math.cos(p[0]) * P.l1 + Math.cos(p[1]) * P.l2) * sc); x.lineTo(ox + (Math.sin(q[0]) * P.l1 + Math.sin(q[1]) * P.l2) * sc, oy + (Math.cos(q[0]) * P.l1 + Math.cos(q[1]) * P.l2) * sc); x.stroke(); } x.globalAlpha = 1; }
+      if (!drag) pend(x, ox, oy, sc, st0[0], st0[1], P, 1.2, { c: 'rgba(255,255,255,.4)' });
+      if (cpu && !drag) cpu.nb.forEach((v, i) => { const [r, g, b] = FX.hsvArr(i / 8, .5, 1); pend(x, ox, oy, sc, v[0], v[1], P, 1.3, { c: `rgba(${r | 0},${g | 0},${b | 0},.8)` }); });
+      const p = pend(x, ox, oy, sc, a[0], a[1], P, Math.max(3, cw / 50), { bob: cardC });
+      geo = { ox, oy, p, sc, P };
+      if (kd) { /* kleurkaart met draadkruis: θ₁ en θ₂ wijzen samen de kleur aan */
+        const bx = cw - ks - 8, by = chh - ks - 8, X = bx + (wrap(a[0]) / TAU + .5) * ks, Y = by + (.5 - wrap(a[1]) / TAU) * ks;
+        x.drawImage(kc, bx, by, ks, ks); x.strokeStyle = 'rgba(0,0,0,.55)'; x.lineWidth = 4; x.beginPath(); x.moveTo(X, by); x.lineTo(X, by + ks); x.moveTo(bx, Y); x.lineTo(bx + ks, Y); x.stroke();
+        x.lineWidth = 2; x.strokeStyle = C1; x.beginPath(); x.moveTo(X, by); x.lineTo(X, by + ks); x.stroke(); x.strokeStyle = C2; x.beginPath(); x.moveTo(bx, Y); x.lineTo(bx + ks, Y); x.stroke();
+        x.fillStyle = cardC; x.strokeStyle = '#fff'; x.lineWidth = 1.6; x.beginPath(); x.arc(X, Y, 4.5, 0, 7); x.fill(); x.stroke();
+      }
+      r1.textContent = 'θ₁ ' + FX.fmt(st0[0], .01); r2.textContent = 'θ₂ ' + FX.fmt(st0[1], .01);
+      const T = cpu ? cpu.k * s.dt : 0, lam = T > 0 ? cpu.lsum / T : 0;
+      rg.textContent = T < 4 ? 'net begonnen' : (lam > .9 ? 'chaotisch' : lam > .45 ? 'twijfelgeval' : 'regelmatig') + (cpu.flipT < 0 ? '' : ', slaat om');
+      rg.title = `λ ≈ ${lam.toFixed(2)} per seconde` + (cpu && cpu.flipT >= 0 ? `, eerste keer om na ${cpu.flipT.toFixed(1)} s` : '');
+    }
+    const cpos = e => { const r = pc.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+    function dragTo(e) {
+      const [mx, my] = cpos(e), st = startState(), { ox, oy, sc, P } = geo; let i = drag.arm, ang;
+      if (i === 0) ang = Math.atan2(mx - ox, my - oy); else ang = Math.atan2(mx - ox - Math.sin(st[0]) * P.l1 * sc, my - oy - Math.cos(st[0]) * P.l1 * sc);
+      const slotOf = { tt: [0, 1], t1w1: [0, -1], t2w2: [-1, 0], ww: [-1, -1], t1w2: [0, -1] }[s.plane][i];
+      if (slotOf >= 0) { sel = sel.slice(); sel[slotOf] = ang; s._sel = sel; } else { s[i ? 't2' : 't1'] = ang; }
+      ctx.sync();
+    }
+    pc.addEventListener('pointerdown', e => { if (!geo) return; const [mx, my] = cpos(e), p = geo.p, d1 = Math.hypot(mx - p[0], my - p[1]), d2 = Math.hypot(mx - p[2], my - p[3]); drag = { arm: d1 < d2 ? 0 : 1 }; stopBuild(); pc.setPointerCapture(e.pointerId); if (Math.min(d1, d2) < 60) dragTo(e); });
+    pc.addEventListener('pointermove', e => { if (drag) dragTo(e); });
+    for (const n of ['pointerup', 'pointercancel']) pc.addEventListener(n, () => { drag = null; });
+
+    /* hoeken tegen de tijd, in het tabblad */
+    const slot = ctx.slot('insp'); slot.innerHTML = `<div class="lb">Hoeken in de tijd</div><canvas class="insp" width="624" height="200"></canvas>`;
+    const gcv = slot.querySelector('canvas'), gx2 = gcv.getContext('2d');
+    function drawAngles() {
+      if (!gcv.offsetParent) return; const w = gcv.width, h = gcv.height; gx2.fillStyle = '#0a0a0d'; gx2.fillRect(0, 0, w, h); gx2.strokeStyle = 'rgba(255,255,255,.2)'; gx2.lineWidth = 1; gx2.beginPath(); gx2.moveTo(0, h / 2); gx2.lineTo(w, h / 2); gx2.stroke();
+      if (!cpu) return; const Q = cpu.path.slice(-w);
+      for (const [k, col] of [[0, C1], [1, C2]]) { gx2.strokeStyle = col; gx2.lineWidth = 2.4; gx2.beginPath(); let pv = null; Q.forEach((q, i) => { const X = w - Q.length + i, Y = h / 2 - q[k] / Math.PI * (h / 2 - 8); pv !== null && Math.abs(q[k] - pv) < 3 ? gx2.lineTo(X, Y) : gx2.moveTo(X, Y); pv = q[k]; }); gx2.stroke(); }
+    }
+
+    /* ---------- raster en sporengalerij ---------- */
+    const G = () => { const n = build ? build.n : s.gridN | 0, nx = Math.max(2, n), ny = Math.max(2, Math.round(ctx.ch() / (ctx.cw() / nx))), pix = build ? !!build.n : s.pix; return { nx, ny, pix, pend: build ? build.n && build.n <= 48 : s.grid === 'slingers' || s.grid === 'beide', trace: !build && (s.grid === 'sporen' || s.grid === 'beide') }; };
+    let tr = null, trKey = '', trAt = 0;
+    const heat = t => { const c = [[72, 224, 190], [255, 214, 64], [255, 84, 58]], k = Math.min(1, Math.floor(t * 2)), f = t * 2 - k; return c[k].map((v, i) => Math.round(v + (c[k + 1][i] - v) * f)); };
+    function traces(g) {
+      const v = vec(), key = [cfg().split(',').slice(0, 12), v, g.nx, g.ny, s.traceT, ov.width, ov.height].join('|');
+      if (key !== trKey) { trKey = key; trAt = performance.now(); }
+      if ((!tr || tr.key !== key) && performance.now() - trAt > (tr ? 140 : 0)) { const c = document.createElement('canvas'); c.width = ov.width; c.height = ov.height; const o = Array.from({ length: g.nx * g.ny }, (_, i) => i), q = i => Math.hypot(i % g.nx - g.nx / 2 + .5, Math.floor(i / g.nx) - g.ny / 2 + .5); o.sort((a, b) => q(a) - q(b)); tr = { key, v, nx: g.nx, ny: g.ny, c, x: c.getContext('2d'), o, i: 0 }; }
+      const t0 = performance.now(), P = FX.DP.params(s), h = .01, n = Math.round(s.traceT / h);
+      while (tr && tr.i < tr.o.length && performance.now() - t0 < 10) {
+        const id = tr.o[tr.i++], fx = (id % tr.nx + .5) / tr.nx, fy = (Math.floor(id / tr.nx) + .5) / tr.ny, w = tr.c.width / tr.nx, sc = Math.min(w, tr.c.height / tr.ny) * .46 / (P.l1 + P.l2), cx = fx * tr.c.width, cy = fy * tr.c.height;
+        const a = FX.DP.ic(s, tr.v[0] + (fx * 2 - 1) * tr.v[2], tr.v[1] + (1 - fy * 2) * tr.v[3]), b = a.slice(); b[0] += 1e-7; let ls = 0; const p = new Path2D();
+        for (let k = 0; k <= n; k++) {
+          if (k % 3 === 0) { const X = cx + (Math.sin(a[0]) * P.l1 + Math.sin(a[1]) * P.l2) * sc, Y = cy + (Math.cos(a[0]) * P.l1 + Math.cos(a[1]) * P.l2) * sc; k ? p.lineTo(X, Y) : p.moveTo(X, Y); }
+          FX.DP.rk4(a, P, h, s.rod); FX.DP.rk4(b, P, h, s.rod);
+          if (k % 20 === 19) { const L = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2], b[3] - a[3]) || 1e-16; ls += Math.log(L / 1e-7); for (let q = 0; q < 4; q++) b[q] = a[q] + (b[q] - a[q]) * 1e-7 / L; }
+        }
+        const lam = ls / s.traceT, [R, Gc, B] = heat(Math.max(0, Math.min(1, (lam - .35) / 1.2))); tr.x.strokeStyle = `rgba(${R},${Gc},${B},${Math.max(.35, Math.min(.95, 14 / s.traceT + .25))})`; tr.x.lineWidth = Math.max(.8, w / 130); tr.x.lineJoin = 'round'; tr.x.stroke(p);
+      }
+    }
 
     /* geluid: θ₁ links, θ₂ rechts */
     let audio = null, src = null;
@@ -298,64 +477,13 @@ void main(){
       ctx.toast(`Je hoort ${(6 * s.pitch).toFixed(0)} s slingertijd in 6 s: θ₁ links, θ₂ rechts.`);
     }
 
-    function size() {
-      const r = ctx.size(s.res); W = r.w; H = r.h;
-      cv.width = W; cv.height = H; ov.width = r.cw * r.dpr; ov.height = r.ch * r.dpr;
-      FX.gl.freePP(gl, pp); pp = FX.gl.pingpong(gl, W, H, 3); dirty = true;
-    }
-    function restart() { dirty = true; }
-    function physU() { const p = FX.DP.params(s); return { P: [p.m1, p.m2, p.l1, p.l2], g: p.g, damp: p.damp, rod: s.rod ? 1 : 0 }; }
-    function initSim() {
-      upd.use().set({ ...physU(), init: 1, view: view.vec(ctx.cw(), ctx.ch()), base: [s.t1, s.t2, s.w1, s.w2], plane: planeIdx[s.plane], eps: s.eps }).draw(pp.b);
-      simView = view.vec(ctx.cw(), ctx.ch());
-      pp.swap(); simT = 0; dirty = false; s._view = [view.cx, view.cy, view.h];
-      if (sel) startCPU();
-      initGrid();
-    }
-    const wrap = a => a - 2 * Math.PI * Math.floor((a + Math.PI) / (2 * Math.PI));
-    function planeXY(st) { const v = [wrap(st[0]), wrap(st[1]), st[2], st[3]]; return { tt: [v[0], v[1]], t1w1: [v[0], v[2]], t2w2: [v[1], v[3]], ww: [v[2], v[3]], t1w2: [v[0], v[3]] }[s.plane]; }
-    function startCPU() {
-      const P = FX.DP.params(s), a = FX.DP.ic(s, sel[0], sel[1]);
-      const b = a.slice(); b[0] += s.eps * .5; b[1] -= s.eps * .5; b[2] += s.eps * .5; b[3] -= s.eps * .5;
-      cpu = { a, b, P, t: 0, trail: [], path: [planeXY(a)], E0: FX.DP.energy(a, P, s.rod), flipT: -1, lsum: 0 };
-    }
-    function stepCPU(n) {
-      if (!cpu) return;
-      for (let i = 0; i < n; i++) {
-        FX.DP.rk4(cpu.a, cpu.P, s.dt, s.rod); FX.DP.rk4(cpu.b, cpu.P, s.dt, s.rod); cpu.t += s.dt;
-        if (cpu.flipT < 0 && (Math.abs(cpu.a[0]) > Math.PI || Math.abs(cpu.a[1]) > Math.PI)) cpu.flipT = cpu.t;
-        const d = [0, 1, 2, 3].map(k => cpu.b[k] - cpu.a[k]), L = Math.hypot(...d);
-        if (L > 0) { cpu.lsum += Math.log(L / s.eps); for (let k = 0; k < 4; k++) cpu.b[k] = cpu.a[k] + d[k] * s.eps / L; }
-      }
-      cpu.path.push(planeXY(cpu.a)); if (cpu.path.length > 4000) cpu.path.shift();
-    }
-    function drawInsp() {
-      const w = ic.width, h = ic.height; ix.fillStyle = '#0b0c10'; ix.fillRect(0, 0, w, h);
-      if (!cpu) return;
-      const P = cpu.P, sc = Math.min(w, h) * 0.45 / (P.l1 + P.l2), ox = w / 2, oy = h / 2;
-      const pos = st => { const x1 = ox + Math.sin(st[0]) * P.l1 * sc, y1 = oy + Math.cos(st[0]) * P.l1 * sc; return [x1, y1, x1 + Math.sin(st[1]) * P.l2 * sc, y1 + Math.cos(st[1]) * P.l2 * sc]; };
-      const pa = pos(cpu.a);
-      cpu.trail.push([pa[2], pa[3]]); if (cpu.trail.length > 600) cpu.trail.shift();
-      ix.lineWidth = 1.5;
-      for (let i = 1; i < cpu.trail.length; i++) { ix.strokeStyle = `rgba(143,168,255,${i / cpu.trail.length * .8})`; ix.beginPath(); ix.moveTo(...cpu.trail[i - 1]); ix.lineTo(...cpu.trail[i]); ix.stroke(); }
-      const drawP = (p, col, wd) => { ix.strokeStyle = col; ix.lineWidth = wd; ix.beginPath(); ix.moveTo(ox, oy); ix.lineTo(p[0], p[1]); ix.lineTo(p[2], p[3]); ix.stroke(); ix.fillStyle = col; for (const [x, y] of [[p[0], p[1]], [p[2], p[3]]]) { ix.beginPath(); ix.arc(x, y, wd * 2.2, 0, 7); ix.fill(); } };
-      drawP(pa, '#f2f2f2', 4);
-      /* kleine plot van de baan in de hoekenruimte (θ₁, θ₂) */
-      const bs = 120, bx = w - bs - 10, by = 10; ix.fillStyle = 'rgba(255,255,255,.06)'; ix.fillRect(bx, by, bs, bs); ix.strokeStyle = 'rgba(255,255,255,.25)'; ix.lineWidth = 1; ix.strokeRect(bx, by, bs, bs);
-      ix.fillStyle = '#9aa0ad'; ix.font = '11px sans-serif'; ix.fillText('θ₁ × θ₂', bx + 4, by + bs + 13);
-      ix.strokeStyle = '#ff5a5a'; ix.lineWidth = 1; ix.beginPath(); let prev = null;
-      for (const q of cpu.trail2 || []) { const X = bx + (q[0] / Math.PI * .5 + .5) * bs, Y = by + (.5 - q[1] / Math.PI * .5) * bs; if (prev && Math.abs(q[0] - prev[0]) < 3 && Math.abs(q[1] - prev[1]) < 3) ix.lineTo(X, Y); else ix.moveTo(X, Y); prev = q; }
-      ix.stroke();
-      (cpu.trail2 = cpu.trail2 || []).push([wrap(cpu.a[0]), wrap(cpu.a[1])]); if (cpu.trail2.length > 3000) cpu.trail2.shift();
-      ix.fillStyle = '#888'; ix.beginPath(); ix.arc(ox, oy, 4, 0, 7); ix.fill();
-      const E = FX.DP.energy(cpu.a, P, s.rod), lam = cpu.t > 0 ? cpu.lsum / cpu.t : 0;
-      ro.textContent = `θ₁₀ = ${FX.fmt(sel[0])}, θ₂₀ = ${FX.fmt(sel[1])} (assen: ${s.plane}) · t = ${cpu.t.toFixed(2)} s · λ ≈ ${lam.toFixed(3)} /s · ${cpu.flipT < 0 ? 'nog niet omgeslagen' : 'eerste keer omgeslagen op t = ' + cpu.flipT.toFixed(2)} · energiefout ${((E - cpu.E0) / Math.max(1, Math.abs(cpu.E0))).toExponential(1)}`;
-    }
+
     let legPal = null, legKey = '';
     function drawLegend(x) {
-      const Wc = ctx.cw(), bw = 14, bh = Math.min(260, ctx.ch() * 0.45), X = Wc - bw - 78, Y = 70;
-      x.fillStyle = 'rgba(10,12,16,.72)'; x.fillRect(X - 10, Y - 28, bw + 88, bh + 54);
-      x.fillStyle = '#e8e9ee'; x.font = '600 12px Instrument Sans, sans-serif'; x.textBaseline = 'middle';
+      x.textAlign = 'left';
+      const Wc = ctx.cw(), bw = 14, bh = Math.min(260, ctx.ch() * 0.45), X = Wc - bw - 190, Y = 110;
+      x.fillStyle = 'rgba(0,0,0,.72)'; x.fillRect(X - 10, Y - 28, bw + 96, bh + 54);
+      x.fillStyle = '#e8e9ee'; x.font = '600 13px Archivo, sans-serif'; x.textBaseline = 'middle';
       if (s.mode === 'heyl') {
         const rows = [['#1abf40', '< 10'], ['#d92626', '< 100'], ['#9933bf', '< 1000'], ['#2659e6', '< 10000'], ['#000000', 'nooit']];
         x.fillText('omslaan na', X - 2, Y - 14);
@@ -366,90 +494,128 @@ void main(){
       for (let i = 0; i < bh; i++) { const f = 1 - i / bh, j = Math.floor(f * 255) * 4; x.fillStyle = `rgb(${legPal[j]},${legPal[j + 1]},${legPal[j + 2]})`; x.fillRect(X, Y + i, bw, 1.5); }
       x.strokeStyle = '#555'; x.strokeRect(X, Y, bw, bh);
       x.fillStyle = '#e8e9ee';
-      const lab = { lyap: ['chaotisch', 'Lyapunov λ', 'regelmatig'], flip: ['snel om', 'tijd tot omslaan', `laat (${simT.toFixed(0)} s)`], flips: ['vaak', 'keer omgeslagen', '1 keer'] }[s.mode];
+      const lab = { lyap: ['chaotisch', 'Lyapunov λ', 'regelmatig'], flip: ['snel om', 'tijd tot omslaan', `laat (${(K * s.dt).toFixed(0)} s)`], flips: ['vaak', 'keer omgeslagen', '1 keer'] }[s.mode];
       x.fillText(lab[1], X - 2, Y - 14); x.fillText(lab[0], X + bw + 6, Y + 6); x.fillText(lab[2], X + bw + 6, Y + bh - 6);
       if (s.mode === 'flip' || s.mode === 'flips') { x.fillStyle = s.flipBg; x.fillRect(X, Y + bh + 8, bw, 10); x.strokeRect(X, Y + bh + 8, bw, 10); x.fillStyle = '#e8e9ee'; x.fillText('nooit', X + bw + 6, Y + bh + 13); }
     }
+
+    function drawAxes(x) {
+      const cw = ctx.cw(), ch = ctx.ch(), L = label[s.plane], v = vec(), yb = ch - 96, xr = cw - 34, left = s.card && sel && !card.hidden ? card.offsetLeft + card.offsetWidth + 16 : 24, small = cw < 600;
+      const nice = (span, ang) => { if (ang) { for (const d of [1, 2, 4, 8, 16]) if (span / (Math.PI / d) >= (small ? 2 : 4)) return Math.PI / d; } const r = span / 5, e = 10 ** Math.floor(Math.log10(r)); return [1, 2, 5, 10].find(m => m * e >= r) * e; };
+      const name = (q, st) => { if (Math.abs(st * 4 / Math.PI % 1) < 1e-9 && st > .7) { const k = Math.round(q / Math.PI * 4); if (!k) return '0'; const g = k % 4 === 0 ? [k / 4, 1] : k % 2 === 0 ? [k / 2, 2] : [k, 4]; return (g[0] < 0 ? '−' : '') + (Math.abs(g[0]) === 1 ? '' : Math.abs(g[0])) + 'π' + (g[1] === 1 ? '' : '/' + g[1]); } return FX.fmt(q, st).replace('-', '−'); };
+      const txt = (t, X, Y, c, al) => { x.textAlign = al; x.lineWidth = 3.5; x.strokeStyle = 'rgba(0,0,0,.75)'; x.lineJoin = 'round'; x.strokeText(t, X, Y); x.fillStyle = c; x.fillText(t, X, Y); };
+      const glyph = (X, Y, q, c, lab, dir) => { x.fillStyle = 'rgba(0,0,0,.66)'; x.beginPath(); x.arc(X, Y, 13, 0, 7); x.fill(); x.strokeStyle = c; x.lineWidth = 3; x.lineCap = 'round'; x.beginPath(); x.moveTo(X, Y); x.lineTo(X + Math.sin(q) * 9.5, Y + Math.cos(q) * 9.5); x.stroke(); x.fillStyle = '#fff'; x.beginPath(); x.arc(X, Y, 1.8, 0, 7); x.fill(); };
+      x.textBaseline = 'middle';
+      for (const h of [0, 1]) {
+        const ang = L[h][0] === 'θ', c = L[h].endsWith('₁') ? C1 : C2, lo = h ? v[1] - v[3] : v[0] - v[2], hi = h ? v[1] + v[3] : v[0] + v[2], st = nice(hi - lo, ang);
+        x.font = '600 13px Archivo, sans-serif';
+        for (let k = Math.ceil(lo / st); k * st <= hi; k++) {
+          const q = k * st, [X, Y] = view.toScreen(h ? v[0] : q, h ? q : v[1], cw, ch);
+          if (h ? Y < 86 || Y > ch - 190 : X < left + 14 || X > cw - 116) continue;
+          if (h) { if (ang) glyph(xr, Y, q, c); txt(name(q, st), xr - (ang ? 20 : 0), Y, '#fff', 'right'); }
+          else { if (ang) glyph(X, yb, q, c); txt(name(q, st), X, yb - (ang ? 24 : 0), '#fff', 'center'); }
+        }
+        x.font = '700 16px Archivo, sans-serif'; h ? txt(L[1], xr, 70, c, 'center') : txt(L[0], cw - 84, yb, c, 'center');
+      }
+    }
     function drawOverlay() {
-      const x = ov.getContext('2d'), d = ctx.dpr(); x.setTransform(d, 0, 0, d, 0, 0); x.clearRect(0, 0, ov.width, ov.height);
-      if (grid.length) {
-        const n = Math.sqrt(grid.length), r = Math.min(ctx.cw(), ctx.ch()) / n * .22, P = FX.DP.params(s), k = r / (P.l1 + P.l2) * 2;
-        x.beginPath(); x.lineCap = 'round'; x.lineJoin = 'round';
-        for (const g of grid) { const cx = g.fx * ctx.cw(), cy = g.fy * ctx.ch(), x1 = cx + Math.sin(g.st[0]) * P.l1 * k, y1 = cy + Math.cos(g.st[0]) * P.l1 * k; x.moveTo(cx, cy); x.lineTo(x1, y1); x.lineTo(x1 + Math.sin(g.st[1]) * P.l2 * k, y1 + Math.cos(g.st[1]) * P.l2 * k); }
-        const lw = Math.max(1.2, r * .14); x.strokeStyle = 'rgba(0,0,0,.75)'; x.lineWidth = lw + 2; x.stroke(); x.strokeStyle = '#fff'; x.lineWidth = lw; x.stroke();
+      const x = ov.getContext('2d'), d = ctx.dpr(), cw = ctx.cw(), ch = ctx.ch(), g = G(), P = FX.DP.params(s); x.setTransform(d, 0, 0, d, 0, 0); x.clearRect(0, 0, cw + 1, ch + 1); x.textAlign = 'left';
+      if (g.trace) {
+        x.fillStyle = `rgba(0,0,0,${s.gridDim})`; x.fillRect(0, 0, cw, ch); traces(g);
+        if (tr) { const [X0, Y0] = view.toScreen(tr.v[0] - tr.v[2], tr.v[1] + tr.v[3], cw, ch), [X1, Y1] = view.toScreen(tr.v[0] + tr.v[2], tr.v[1] - tr.v[3], cw, ch); x.drawImage(tr.c, X0, Y0, X1 - X0, Y1 - Y0); }
+      }
+      if (g.pend && gridR.data && gridR.w === g.nx && gridR.h === g.ny) {
+        const w = cw / g.nx, k = w * .44 / (P.l1 + P.l2), lw = Math.max(1.2, w * .045), D = gridR.data, A1 = new Path2D(), A2 = new Path2D();
+        for (let j = 0; j < g.ny; j++) for (let i = 0; i < g.nx; i++) { const q = (j * g.nx + i) * 4; if (D[q] > 1e8) continue; const X = (i + .5) * w, Y = (1 - (j + .5) / g.ny) * ch, X1 = X + Math.sin(D[q]) * P.l1 * k, Y1 = Y + Math.cos(D[q]) * P.l1 * k; A1.moveTo(X, Y); A1.lineTo(X1, Y1); A2.moveTo(X1, Y1); A2.lineTo(X1 + Math.sin(D[q + 1]) * P.l2 * k, Y1 + Math.cos(D[q + 1]) * P.l2 * k); }
+        x.lineCap = 'round'; x.strokeStyle = 'rgba(0,0,0,.8)'; x.lineWidth = lw + 2.5; x.stroke(A1); x.stroke(A2); x.strokeStyle = '#fff'; x.lineWidth = lw; x.stroke(A1); x.stroke(A2);
       }
       if (s.mode === 'six') {
-        x.font = '600 12px Instrument Sans, sans-serif'; x.textBaseline = 'top';
-        SIXN.forEach((n, i) => { const X = (i % 3) * ctx.cw() / 3 + 8, Y = Math.floor(i / 3) * ctx.ch() / 2 + 8, w = x.measureText(n).width; x.fillStyle = 'rgba(10,12,16,.7)'; x.fillRect(X - 4, Y - 3, w + 8, 20); x.fillStyle = '#fff'; x.fillText(n, X, Y); });
+        x.font = '600 14px Archivo, sans-serif'; x.textBaseline = 'middle';
+        SIXN.forEach((n, i) => { const X = (i % 3) * cw / 3 + 10, Y = (Math.floor(i / 3) + 1) * ch / 2 - (i > 2 ? 90 : 20), w = x.measureText(n).width; x.fillStyle = 'rgba(0,0,0,.72)'; x.fillRect(X - 6, Y - 12, w + 12, 24); x.fillStyle = '#fff'; x.fillText(n, X, Y); });
+        return;
       }
+      if (s.axes && !g.trace && s.mode !== 'six' && !(build && build.n)) drawAxes(x);
       if (s.legend && ['lyap', 'flip', 'flips', 'heyl'].includes(s.mode)) drawLegend(x);
-      if (!sel || s.mode === 'six') return;
-      if (s.showPath && cpu && cpu.path.length > 1) {
-        x.strokeStyle = '#ff3b3b'; x.lineWidth = 1.6; x.beginPath(); let pv = null;
-        for (const q of cpu.path) { const [X, Y] = view.toScreen(q[0], q[1], ctx.cw(), ctx.ch()); if (pv && Math.abs(q[0] - pv[0]) < 3 && Math.abs(q[1] - pv[1]) < 3) x.lineTo(X, Y); else x.moveTo(X, Y); pv = q; }
-        x.stroke();
+      if (build && build.n) { const n = g.nx * g.ny, t = n.toLocaleString('nl') + ' slingers'; x.font = '750 34px Archivo, sans-serif'; x.textBaseline = 'middle'; x.textAlign = 'center'; x.lineWidth = 8; x.lineJoin = 'round'; x.strokeStyle = '#000'; x.strokeText(t, cw / 2, 104); x.fillStyle = '#fff'; x.fillText(t, cw / 2, 104); x.textAlign = 'left'; }
+      if (sel && !(build && build.n)) {
+        if (s.showPath && !g.trace && cpu && cpu.path.length > 1 && !drag) {
+          for (const [c, w] of [['rgba(0,0,0,.7)', 4], ['#fff', 1.6]]) { x.strokeStyle = c; x.lineWidth = w; x.lineJoin = 'round'; x.beginPath(); let pv = null;
+            for (const q of cpu.path) { const [X, Y] = view.toScreen(q[2], q[3], cw, ch); if (pv && Math.abs(q[2] - pv[2]) < 3 && Math.abs(q[3] - pv[3]) < 3) x.lineTo(X, Y); else x.moveTo(X, Y); pv = q; } x.stroke(); }
+        }
+        const [sx, sy] = view.toScreen(sel[0], sel[1], cw, ch);
+        if (!card.hidden && sx > 0 && sy > 0 && sx < cw && sy < ch) { /* lijn van pixel naar kaartje, in de kleur van dit moment */
+          const L = card.offsetLeft, Tp = card.offsetTop, tx = Math.max(L, Math.min(L + card.offsetWidth, sx)), ty = Math.max(Tp, Math.min(Tp + card.offsetHeight, sy));
+          if (tx !== sx || ty !== sy) for (const [c, w] of [['rgba(0,0,0,.8)', 6], [cardC, 3]]) { x.strokeStyle = c; x.lineWidth = w; x.beginPath(); x.moveTo(sx, sy); x.lineTo(tx, ty); x.stroke(); }
+        }
+        if (s.buren) { const r = Math.max(9, s.nbD); x.strokeStyle = '#fff'; x.setLineDash([3, 3]); x.lineWidth = 1.5; x.beginPath(); x.arc(sx, sy, r + 6, 0, 7); x.stroke(); x.setLineDash([]); }
+        x.fillStyle = cardC; x.beginPath(); x.arc(sx, sy, 8, 0, 7); x.fill(); x.strokeStyle = '#000'; x.lineWidth = 5; x.stroke(); x.strokeStyle = '#fff'; x.lineWidth = 2.5; x.stroke();
       }
-      const [sx, sy] = view.toScreen(sel[0], sel[1], ctx.cw(), ctx.ch());
-      x.strokeStyle = '#fff'; x.lineWidth = 1.5; x.beginPath(); x.arc(sx, sy, 9, 0, 7); x.moveTo(sx - 16, sy); x.lineTo(sx - 5, sy); x.moveTo(sx + 5, sy); x.lineTo(sx + 16, sy); x.moveTo(sx, sy - 16); x.lineTo(sx, sy - 5); x.moveTo(sx, sy + 5); x.lineTo(sx, sy + 16); x.stroke();
+      if (hov && s.lens && !g.trace && hovR.data && hovR.data[0] < 1e8 && !(build && build.n)) {
+        const D = hovR.data, r = 46, X = hov[0] + (hov[0] > cw - 130 ? -66 : 66), Y = Math.max(r + 8, hov[1] - 58), c = colAt(D[0], D[1]);
+        x.strokeStyle = c; x.lineWidth = 3; x.beginPath(); x.moveTo(hov[0], hov[1]); x.lineTo(X, Y); x.stroke();
+        x.fillStyle = 'rgba(8,8,11,.9)'; x.beginPath(); x.arc(X, Y, r, 0, 7); x.fill(); x.strokeStyle = '#fff'; x.lineWidth = 8; x.stroke(); x.strokeStyle = c; x.lineWidth = 5; x.stroke(); pend(x, X, Y, r * .8 / (P.l1 + P.l2), D[0], D[1], P, 3, { bob: c });
+      }
     }
 
+    const stopBuild = () => { build = null; };
     FX.panzoom(ov, {
-      pan(dx, dy) { view.pan(dx, dy, ctx.ch()); restart(); drawOverlay(); },
-      zoom(f, x, y) { view.zoom(f, x, y, ctx.cw(), ctx.ch()); restart(); drawOverlay(); },
-      click(x, y) { sel = view.toWorld(x, y, ctx.cw(), ctx.ch()); s._sel = sel; startCPU(); drawOverlay(); },
+      pan(dx, dy) { view.pan(dx, dy, ctx.ch()); stopBuild(); },
+      zoom(f, x, y) { view.zoom(f, x, y, ctx.cw(), ctx.ch()); if (view.h > 40) view.h = 40; stopBuild(); },
+      click(x, y) { sel = view.toWorld(x, y, ctx.cw(), ctx.ch()); s._sel = sel; if (!s.card) { s.card = true; ctx.sync(); } stopBuild(); },
+      hover(x, y) { hov = [x, y]; }, leave() { hov = null; },
     });
-
+    const SCENE = {
+      ontstaan() { Object.assign(s, { mode: 'angles', grid: 'uit', pix: false, plane: 'tt', running: true }); view.reset(); restart(); build = { n: 6, i: 0, t: 0 }; },
+      sporen() { Object.assign(s, { grid: 'sporen', gridN: ctx.cw() < 600 ? 7 : 14, gridDim: .8, plane: 'tt', mode: 'angles', pix: false }); view.reset(); },
+      punten() { Object.assign(s, { mode: 'pos', img: 'kaart', grid: 'uit', pix: false, plane: 'tt', running: true }); view.reset(); restart(); },
+      chaos() { Object.assign(s, { mode: 'lyap', grid: 'uit', pix: false, plane: 'tt', running: true }); view.reset(); if (K * s.dt > 25) restart(); },
+    };
     size();
-    const label = { tt: ['θ₁', 'θ₂'], t1w1: ['θ₁', 'ω₁'], t2w2: ['θ₂', 'ω₂'], ww: ['ω₁', 'ω₂'], t1w2: ['θ₁', 'ω₂'] };
     return {
-      resize() { size(); drawOverlay(); },
+      timeline: { t: () => K * s.dt, max: () => Math.max(30, Math.ceil(K * s.dt / 30 + 1e-9) * 30), seek(t) { stopBuild(); K = Math.round(t / s.dt); }, speed(p) { s.steps = Math.round(60 ** p); }, speedPos: () => Math.log(s.steps) / Math.log(60),
+        busy: () => job ? (job.lo ? .1 : .2) + .8 * (K ? job.k / K : 1) * (job.lo ? .1 : 1) : cur && K - cur.k > s.steps ? cur.k / K : null },
+      resize: size,
       param(k) {
-        if (k === 'mode' && s.mode === 'lyap') { restart(); return; }
+        stopBuild();
         if (k === 'orbit') {
           const O = { pretzel: [2.49, .25, 0, 0], shoelace: [2.658, -2.19, 0, 0], heart: [2.453, -2.7727, 0, 0], slice: [2.14, .8, .4, .6] }[s.orbit];
-          if (s.orbit === 'drew') Object.assign(s, FX.DP.physDefaults, { plane: 'tt', w1: 0, w2: 0, mode: 'img', img: 'kaart' });
-          else if (O) { Object.assign(s, FX.DP.physDefaults, { rod: true, plane: 'tt', w1: O[2], w2: O[3], mode: 'lyap', showPath: true, dt: 0.005 }); view.reset(); sel = [O[0], O[1]]; s._sel = sel; ctx.toast('Gekozen slinger staat op het kruisje; zijn baan wordt rood getekend.'); }
-          s.orbit = ''; ctx.sync(); restart(); return;
+          if (s.orbit === 'drew') Object.assign(s, FX.DP.physDefaults, { plane: 'tt', w1: 0, w2: 0, mode: 'angles' });
+          else if (O) { Object.assign(s, FX.DP.physDefaults, { rod: true, plane: 'tt', w1: O[2], w2: O[3], mode: 'lyap', showPath: true, card: true, dt: 0.005 }); view.reset(); sel = [O[0], O[1]]; s._sel = sel; }
+          s.orbit = ''; restart(); ctx.sync(); return;
         }
-        if (k === 'img' || (k === 'pal' && (s.mode === 'img' || s.mode === 'pos'))) { makeImg(); return; }
-        if (['mode', 'pal', 'spal', 'lscale', 'contour', 'flipBg', 'showPath', 'pitch', 'dimOut', 'posN', 'posSize', 'legend'].includes(k)) { drawOverlay(); return; }
-        if (k === 'grid' || k === 'gridN') { initGrid(); drawOverlay(); return; }
+        if (k === 'img' || k === 'pal') { makeImg(); return; }
         if (k === 'res') { size(); return; }
-        if (['dt', 'steps', 'tmax'].includes(k)) { if (sel && k === 'dt') startCPU(); return; }
-        if (k === 'plane') { view.reset(); if (s.plane !== 'tt') view.set(0, 0, Math.PI * 1.6); sel = null; cpu = null; }
-        restart();
+        if (k === 'dt') { dropJob(); if (cur) K = Math.round(K * lastDt / s.dt); lastDt = s.dt; }
+        if (k === 'plane') { view.reset(); if (s.plane !== 'tt') view.set(0, 0, Math.PI * 1.6); sel = s.plane === 'tt' ? [2, 1.3] : [1.5, 1]; s._sel = sel; }
       },
       action(a) {
+        if (a.startsWith('scene:')) { const f = SCENE[a.slice(6)]; if (f) { stopBuild(); f(); ctx.sync(); } return; }
         if (a === 'toggle') s.running = !s.running;
-        if (a === 'restart') { s.running = true; restart(); }
-        if (a === 'view') { view.reset(); restart(); drawOverlay(); }
+        if (a === 'restart') { stopBuild(); s.running = true; restart(); }
+        if (a === 'view') view.reset();
         if (a === 'listen') listen();
         if (a === 'stopaudio' && src) { try { src.stop(); } catch (e) {} }
       },
-      frame() {
-        if (dirty) initSim();
-        const lyap = s.mode === 'lyap';
-        const run = s.running && !(s.tmax > 0 && simT >= s.tmax);
-        if (run) {
-          upd.use().set({ ...physU(), init: 0, A: pp.a.texs[0], B: pp.a.texs[1], X: pp.a.texs[2], lyap: lyap ? 1 : 0, dt: s.dt, eps: s.eps, steps: s.steps | 0, t0: simT }).draw(pp.b);
-          pp.swap(); simT += s.dt * (s.steps | 0);
-          stepCPU(s.steps | 0); stepGrid(s.steps | 0);
-        }
-        if (grid.length || (sel && s.showPath) || s.mode === 'six' || (s.legend && ['lyap', 'flip', 'flips', 'heyl'].includes(s.mode))) drawOverlay();
+      frame(dt) {
+        if (build) { build.t += dt; const L = [4.5, 3, 2.6, 2.4, 2, 2]; if (build.t > L[build.i]) { build.t = 0; build.i++; build.n *= 2; if (build.i >= L.length) build = null; } }
+        const keep = s.steps; if (build) s.steps = 1; compute(); s.steps = keep;
+        syncCPU(); keyMap();
+        const g = G(); if (g.pend) { gridR.size(g.nx, g.ny); gridR.run(vec()); }
+        if (hov && s.lens) { const [wx, wy] = view.toWorld(hov[0], hov[1], ctx.cw(), ctx.ch()); hovR.size(1, 1); hovR.run([wx, wy, 1, 1]); }
         const kind = ['lyap', 'flip', 'flips', 'energy'].includes(s.mode) ? 'seq' : 'cyc', pk = kind + (kind === 'seq' ? s.spal : s.pal);
         if (pk !== palKey) { palTex = FX.palTex(gl, kind, kind === 'seq' ? s.spal : s.pal, palTex); palKey = pk; }
-        const p = FX.DP.params(s);
+        const p = FX.DP.params(s), simT = cur.k * s.dt;
         if (s.mode === 'pos') {
-          const stride = Math.max(1, Math.round(Math.sqrt(W * H / s.posN))), gw = Math.floor((W - 1) / stride) + 1, gh = Math.floor((H - 1) / stride) + 1;
-          gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, W, H); gl.clearColor(.035, .04, .055, 1); gl.clear(gl.COLOR_BUFFER_BIT);
+          const w = cur.f.w, h = cur.f.h, stride = Math.max(1, Math.round(Math.sqrt(w * h / s.posN))), gw = Math.floor((w - 1) / stride) + 1, gh = Math.floor((h - 1) / stride) + 1;
+          gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, cv.width, cv.height); gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT);
           gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
-          PTS.use().set({ A: pp.a.texs[0], img: imgTex, stride, gw, plane: planeIdx[s.plane], res: [W, H], view: view.vec(ctx.cw(), ctx.ch()), simV: simView, psz: s.posSize * W / ctx.cw(), alpha: Math.min(1, 0.35 + 60000 / (gw * gh)) });
+          PTS.use().set({ A: cur.f.texs[0], img: imgTex, stride, gw, plane: planeIdx[s.plane], res: [w, h], view: vec(), simV: cur.view, psz: s.posSize * cv.width / ctx.cw(), alpha: Math.min(1, 0.35 + 60000 / (gw * gh)) });
           gl.bindVertexArray(gl.vao); gl.drawArrays(gl.POINTS, 0, gw * gh); gl.disable(gl.BLEND);
         } else
-        disp.use().set({ ...physU(), atlas: atlasTex, dimOut: s.dimOut ? 1 : 0, view: simView, plane: planeIdx[s.plane], A: pp.a.texs[0], X: pp.a.texs[2], pal: palTex, mode: modeIdx[s.mode], t: simT, lscale: s.lscale, Emin: FX.DP.flipEnergy(p, s.rod), contour: { none: 0, line: 1, fill: 2, true: 1, false: 0 }[s.contour] ?? 0, img: imgTex, flipBg: [1, 3, 5].map(i => parseInt(s.flipBg.substr(i, 2), 16) / 255), flipScale: Math.sqrt(p.g / p.l1) }).draw(null);
-        drawInsp(); drawAngles();
-        const v = view.vec(ctx.cw(), ctx.ch()), L = label[s.plane];
-        ctx.status(`t = ${simT.toFixed(2)} s${run ? '' : ' (gepauzeerd)'} · ${(W * H / 1e6).toFixed(2)} miljoen slingers · ${L[0]} ∈ [${FX.fmt(v[0] - v[2])}, ${FX.fmt(v[0] + v[2])}] · ${L[1]} ∈ [${FX.fmt(v[1] - v[3])}, ${FX.fmt(v[1] + v[3])}]${v[2] < 2e-4 ? ' · let op: precisiegrens 32-bit' : ''}`);
+          disp.use().set({ ...physU(), atlas: atlasTex, dimOut: s.dimOut ? 1 : 0, view: vec(), simV: cur.view, plane: planeIdx[s.plane], A: cur.f.texs[0], X: cur.f.texs[2], pal: palTex, mode: modeIdx[s.mode], t: simT, lscale: s.lscale, cells: g.pix ? [g.nx, g.ny] : [0, 0], cellLine: g.nx <= 60 ? .8 : 0, Emin: FX.DP.flipEnergy(p, s.rod), contour: { none: 0, line: 1, fill: 2 }[s.contour] ?? 0, img: imgTex, flipBg: [1, 3, 5].map(i => parseInt(s.flipBg.substr(i, 2), 16) / 255), flipScale: Math.sqrt(p.g / p.l1) }).draw(null);
+        drawCard(); drawOverlay(); drawAngles();
+        const v = vec(), n = g.pix ? g.nx * g.ny : W * H, z = Math.PI * 1.04 / view.h;
+        ctx.status(`${n > 1e5 ? (n / 1e6).toFixed(2).replace('.', ',') + ' miljoen' : n.toLocaleString('nl')} slingers · ${v[2] < 2e-4 ? 'grens van de precisie bereikt' : z > 1.05 ? 'zoom ' + (z < 100 ? z.toFixed(1).replace('.', ',') : Math.round(z).toLocaleString('nl')) + '×' : 'hele kaart'} · ${label[s.plane][0]} van ${FX.fmt(v[0] - v[2])} tot ${FX.fmt(v[0] + v[2])} · ${label[s.plane][1]} van ${FX.fmt(v[1] - v[3])} tot ${FX.fmt(v[1] + v[3])}`);
       },
       destroy() { if (src) try { src.stop(); } catch (e) {} if (audio) audio.close(); FX.gl.lose(gl); }
     };
@@ -458,14 +624,14 @@ void main(){
 
 /* ======================= Slingerzwerm ======================= */
 FX.register({
-  id: 'slingerzwerm', group: 'Chaos in de natuurkunde', name: 'Slingerzwerm (vlindereffect)',
+  id: 'slingerzwerm', group: 'Chaos in de natuurkunde', name: 'Slingerzwerm (vlindereffect)', arms: true,
   blurb: 'Honderden tot duizenden dubbele slingers die bijna gelijk beginnen. Eerst bewegen ze samen als één kleurrijk lint, daarna vallen ze uit elkaar.',
   info: `<p>Iedere slinger begint met een beginhoek die een heel klein beetje verschilt van de vorige: bijvoorbeeld 10⁻⁶ radialen. De kleur hoort bij die volgorde, van rood tot violet, net als op de thumbnail van "4,000,000 Double Pendulums".</p>
   <p>In het begin gedraagt de zwerm zich als één slinger. Maar kleine verschillen groeien in een chaotisch systeem exponentieel: ze verdubbelen steeds weer. Na een paar seconden splitst het lint zich in een waaier en uiteindelijk ligt elke kleur ergens anders. Dat is het <b>vlindereffect</b>.</p>
   <p>Begin je dichter bij de onderkant (kleine hoeken), dan blijft de zwerm bijeen: daar is de beweging regelmatig. De grafiek onderin toont de spreiding van θ₂ in de tijd. Een rechte stijging op een logaritmische schaal betekent exponentiële groei, en de helling is de Lyapunov-exponent.</p>
   <p><b>Hoeken per slinger</b> zet elke slinger naast de vorige en tekent zijn twee hoeken als stip. In het begin liggen alle stippen op een gladde lijn. Zodra de chaos toeslaat, gaat die lijn golven, vouwen en ten slotte in ruis over. Met <b>Drie weergaven tegelijk</b> zie je vooraanzicht, 3D-lint en hoeken naast elkaar.</p>
   <p class="note">Rekent op de CPU in 64-bit met RK4. Je kunt dus heel kleine verschillen (tot 10⁻¹²) gebruiken.</p>`,
-  defaults: { ...FX.DP.physDefaults, n: 1000, t1: 2.2, t2: 2.6, w1: 0, w2: 0, spread: 1e-6, which: 't2', dt: 0.004, speed: 1, trail: 0.25, look: 'arms', pal: 'regenboog', running: true },
+  defaults: { ...FX.DP.physDefaults, n: 1000, t1: 2.2, t2: 2.6, w1: 0, w2: 0, spread: 1e-4, which: 't2', dt: 0.004, speed: 1, trail: 0.25, look: 'lint', pal: 'regenboog', running: true },
   params: [
     { type: 'buttons', items: [['toggle', 'Pauze / verder'], ['restart', 'Opnieuw loslaten']] },
     { type: 'head', label: 'Zwerm' },
@@ -563,7 +729,7 @@ FX.register({
           const m = 14 * d; x.fillStyle = 'rgba(7,8,11,.85)'; x.fillRect(x0, y0, w, h);
           x.strokeStyle = '#2a2e38'; x.lineWidth = 1; x.beginPath();
           [-1, 0, 1].forEach(q => { const y = y0 + h / 2 - q * (h / 2 - m); x.moveTo(x0 + m, y); x.lineTo(x0 + w - m, y); }); x.stroke();
-          x.fillStyle = '#7d8494'; x.font = `${11 * d}px system-ui`; x.textAlign = 'right'; x.fillText('π', x0 + w - 2, y0 + m + 4 * d); x.fillText('0', x0 + w - 2, y0 + h / 2 + 4 * d); x.fillText('−π', x0 + w - 2, y0 + h - m + 4 * d); x.textAlign = 'left';
+          x.fillStyle = '#7d8494'; x.font = `${11 * d}px Archivo, sans-serif`; x.textAlign = 'right'; x.fillText('π', x0 + w - 2, y0 + m + 4 * d); x.fillText('0', x0 + w - 2, y0 + h / 2 + 4 * d); x.fillText('−π', x0 + w - 2, y0 + h - m + 4 * d); x.textAlign = 'left';
           const r = Math.max(1, d * (st.length > 1500 ? 1 : 1.6)), wr = a => Math.atan2(Math.sin(a), Math.cos(a));
           for (let b = 0; b < st.length; b += per) {
             x.fillStyle = cols[b]; x.beginPath();
@@ -576,7 +742,7 @@ FX.register({
           }
           x.fillStyle = '#aab'; x.textAlign = 'right'; x.fillText('▪ θ₁   ● θ₂   (slinger 1 → ' + st.length + ')', x0 + w - 16 * d, y0 + 22 * d); x.textAlign = 'left';
         };
-        const label = (t, X, Y) => { x.font = `600 ${12 * d}px system-ui`; x.fillStyle = 'rgba(0,0,0,.55)'; const tw = x.measureText(t).width; x.fillRect(X, Y, tw + 12 * d, 20 * d); x.fillStyle = '#eef'; x.fillText(t, X + 6 * d, Y + 14 * d); };
+        const label = (t, X, Y) => { x.font = `600 ${12 * d}px Archivo, sans-serif`; x.fillStyle = 'rgba(0,0,0,.55)'; const tw = x.measureText(t).width; x.fillRect(X, Y, tw + 12 * d, 20 * d); x.fillStyle = '#eef'; x.fillText(t, X + 6 * d, Y + 14 * d); };
         if (s.look === 'drie') {
           /* boven: vooraanzicht en 3D-lint naast elkaar; onder: hoeken per slinger over de volle breedte */
           const cols3 = W > 2.2 * H, R = cols3 ? [[0, 0, W / 3, H], [W / 3, 0, W / 3, H], [2 * W / 3, 0, W / 3, H]] : [[0, 0, W / 2, H * .6], [W / 2, 0, W / 2, H * .6], [0, H * .6, W, H * .4]];
@@ -593,7 +759,7 @@ FX.register({
         const gw = gc.width, gh = gc.height; gx.fillStyle = '#0b0c10'; gx.fillRect(0, 0, gw, gh);
         if (hist.length > 1) {
           const T = hist[hist.length - 1][0], lo = -16, hi = 1;
-          gx.strokeStyle = '#2a2e38'; gx.lineWidth = 1; gx.fillStyle = '#7d8494'; gx.font = '20px system-ui';
+          gx.strokeStyle = '#2a2e38'; gx.lineWidth = 1; gx.fillStyle = '#7d8494'; gx.font = '20px Archivo, sans-serif';
           for (let e = lo; e <= hi; e += 4) { const y = gh - (e - lo) / (hi - lo) * gh; gx.beginPath(); gx.moveTo(0, y); gx.lineTo(gw, y); gx.stroke(); gx.fillText('10^' + e, 6, y - 4); }
           gx.strokeStyle = '#8fa8ff'; gx.lineWidth = 3; gx.beginPath();
           hist.forEach(([tt, v], i) => { const X = tt / T * gw, Y = gh - (Math.log10(v) - lo) / (hi - lo) * gh; i ? gx.lineTo(X, Y) : gx.moveTo(X, Y); }); gx.stroke();

@@ -163,6 +163,7 @@ FX.palTex = (gl, kind, name, old) => {
 
 /* ---------------- Pan / zoom / klik ---------------- */
 FX.panzoom = function (el, h) {
+  FX.pz = FX.pz || { h, el }; /* de zoomknoppen bedienen het hoofdbeeld */
   const pts = new Map(); let start = null, moved = 0, grab = false, last = null;
   const pos = e => { const r = el.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
   el.style.touchAction = 'none';
@@ -209,6 +210,7 @@ FX.panzoom = function (el, h) {
   el.addEventListener('pointercancel', up);
   el.addEventListener('wheel', wheel, { passive: false });
   el.addEventListener('contextmenu', e => e.preventDefault());
+  if (h.leave) el.addEventListener('pointerleave', h.leave);
 };
 
 /* 2D-weergave: middelpunt + halve hoogte in wereldeenheden; y omhoog */
@@ -235,32 +237,42 @@ FX.fmt = (v, step) => {
 };
 FX.esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
-FX.buildPanel = function (root, params, s, onChange, onAction) {
-  root.innerHTML = '';
-  const rows = [];
-  const showAll = () => rows.forEach(([p, el]) => { el.hidden = p.show ? !p.show(s) : false; });
-  for (const p of params) {
+/* Bouwt de instellingen. Elke 'head' wordt een tabblad. o: {tabs, defaults, arms, info, tab, onTab, pulled} */
+FX.buildPanel = function (root, params, s, onChange, onAction, o = {}) {
+  root.innerHTML = ''; o.tabs.innerHTML = '';
+  const rows = [], tabs = [];
+  let cur = null;
+  const tabFor = label => { const box = document.createElement('div'); box.setAttribute('role', 'tabpanel'); root.append(box); return cur = { label, box, n: 0 }; };
+  const same = (a, b) => typeof a === 'number' && typeof b === 'number' ? Math.abs(a - b) < 1e-9 * Math.max(1, Math.abs(a), Math.abs(b)) : a === b;
+  const mark = () => rows.forEach(([p, el]) => { if (p.type === 'range' && o.defaults && p.key in o.defaults) el.classList.toggle('changed', !same(s[p.key], o.defaults[p.key])); });
+  const showAll = () => { rows.forEach(([p, el]) => { el.hidden = p.show ? !p.show(s) : false; }); mark(); };
+  const add = (p, row) => { if (!cur) { tabFor('Beeld'); tabs.push(cur); } rows.push([p, row]); cur.box.appendChild(row); cur.n++; };
+  for (let p of params) {
+    if (p.type === 'head') { tabFor(p.label); tabs.push(cur); continue; }
+    if (p.type === 'buttons') { const items = p.items.filter(([a]) => !(o.pulled || []).includes(a)); if (!items.length) continue; p = { ...p, items }; }
     const row = document.createElement('div');
-    row.className = 'row ' + p.type;
+    const arm = o.arms && /^[a-z]+([12])$/.exec(p.key || '');
+    row.className = 'row ' + p.type + (arm ? ' arm' + arm[1] : '');
     const id = 'p-' + (p.key || p.act || Math.random().toString(36).slice(2));
-    if (p.type === 'head') { row.innerHTML = `<h3>${p.label}</h3>`; }
-    else if (p.type === 'note') { row.innerHTML = `<p class="note">${p.label}</p>`; }
+    if (p.type === 'note') { row.innerHTML = `<p class="note">${p.label}</p>`; }
     else if (p.type === 'range') {
       const lg = !!p.log, toT = v => lg ? Math.log(v / p.min) / Math.log(p.max / p.min) * 1000 : v, frT = t => lg ? p.min * Math.pow(p.max / p.min, t / 1000) : t;
-      row.innerHTML = `<label for="${id}">${p.label}</label><input class="num" type="text" inputmode="decimal" aria-label="${p.label} waarde"><input id="${id}" type="range">`;
+      row.innerHTML = `<label for="${id}">${p.label}</label><button class="def" type="button" title="Terug naar standaard" aria-label="${p.label} terug naar standaard"><svg viewBox="0 0 20 20"><path d="M4.5 10a5.5 5.5 0 1 0 1.8-4.1M4.5 3.5v3.4h3.4"/></svg></button><input class="num" type="text" inputmode="decimal" aria-label="${p.label} waarde"><input id="${id}" type="range">`;
       const [num, rng] = [row.querySelector('.num'), row.querySelector('input[type=range]')];
       rng.min = lg ? 0 : p.min; rng.max = lg ? 1000 : p.max; rng.step = lg ? 1 : (p.step ?? 'any');
-      const sync = () => { rng.value = toT(s[p.key]); num.value = FX.fmt(s[p.key], p.step); };
+      const fill = () => rng.style.setProperty('--p', (rng.value - rng.min) / (rng.max - rng.min) * 100 + '%');
+      const sync = () => { rng.value = toT(s[p.key]); fill(); if (document.activeElement !== num) num.value = FX.fmt(s[p.key], p.step); };
       sync();
-      rng.addEventListener('input', () => { let v = frT(+rng.value); if (p.int) v = Math.round(v); s[p.key] = v; num.value = FX.fmt(v, p.step); onChange(p.key); });
-      num.addEventListener('change', () => { let v = parseFloat(num.value.replace(',', '.')); if (isFinite(v)) { if (p.int) v = Math.round(v); s[p.key] = v; onChange(p.key); } sync(); });
+      rng.addEventListener('input', () => { let v = frT(+rng.value); if (p.int) v = Math.round(v); s[p.key] = v; num.value = FX.fmt(v, p.step); fill(); mark(); onChange(p.key); });
+      num.addEventListener('change', () => { let v = parseFloat(num.value.replace(',', '.')); if (isFinite(v)) { if (p.int) v = Math.round(v); s[p.key] = v; onChange(p.key); } num.blur(); sync(); mark(); });
+      row.querySelector('.def').addEventListener('click', () => { s[p.key] = o.defaults[p.key]; sync(); mark(); onChange(p.key); });
       row.sync = sync;
     } else if (p.type === 'select') {
       const opts = typeof p.options === 'function' ? p.options(s) : p.options;
       row.innerHTML = `<label for="${id}">${p.label}</label><select id="${id}">${opts.map(([v, l]) => `<option value="${FX.esc(v)}">${l}</option>`).join('')}</select>`;
-      const sel = row.querySelector('select'); sel.value = s[p.key];
+      const sel = row.querySelector('select'); sel.value = s[p.key] ?? '';
       sel.addEventListener('change', () => { const o = opts.find(o => String(o[0]) === sel.value); s[p.key] = o ? o[0] : sel.value; onChange(p.key); showAll(); });
-      row.sync = () => sel.value = s[p.key];
+      row.sync = () => sel.value = s[p.key] ?? '';
     } else if (p.type === 'check') {
       row.innerHTML = `<label class="ck"><input id="${id}" type="checkbox"><span>${p.label}</span></label>`;
       const c = row.querySelector('input'); c.checked = !!s[p.key];
@@ -270,19 +282,23 @@ FX.buildPanel = function (root, params, s, onChange, onAction) {
       row.innerHTML = `<label for="${id}">${p.label}</label>` + (p.type === 'text' ? `<input id="${id}" type="text" spellcheck="false">` : `<textarea id="${id}" rows="${p.rows || 4}" spellcheck="false"></textarea>`);
       const c = row.querySelector('input,textarea'); c.value = s[p.key];
       c.addEventListener(p.live ? 'input' : 'change', () => { s[p.key] = c.value; onChange(p.key); });
-      row.sync = () => c.value = s[p.key];
+      row.sync = () => { if (document.activeElement !== c) c.value = s[p.key]; };
     } else if (p.type === 'color') {
       row.innerHTML = `<label for="${id}">${p.label}</label><input id="${id}" type="color">`;
       const c = row.querySelector('input'); c.value = s[p.key];
       c.addEventListener('input', () => { s[p.key] = c.value; onChange(p.key); });
       row.sync = () => c.value = s[p.key];
-    } else if (p.type === 'buttons') {
-      row.innerHTML = p.items.map(([a, l]) => `<button type="button" data-a="${a}">${l}</button>`).join('');
+    } else if (p.type === 'buttons' || p.type === 'scenes') {
+      row.innerHTML = p.items.map(([a, l, img]) => `<button type="button" data-a="${a}"${img && (FX.THUMBS || {})[img] ? ` style="background-image:url(${FX.THUMBS[img]})"` : ''}>${l}</button>`).join('');
       row.querySelectorAll('button').forEach(b => b.addEventListener('click', () => onAction(b.dataset.a)));
     } else if (p.type === 'slot') { row.id = 'slot-' + p.key; }
-    rows.push([p, row]);
-    root.appendChild(row);
+    add(p, row);
   }
+  if (o.info) { tabFor('Uitleg'); cur.box.innerHTML = `<div id="info">${o.info}</div>`; cur.n = 1; tabs.push(cur); }
+  const live = tabs.filter(t => { if (!t.n) t.box.remove(); return t.n; });
+  const pick = t => { live.forEach(u => { u.box.hidden = u !== t; u.btn.setAttribute('aria-selected', u === t); }); root.scrollTop = 0; o.onTab && o.onTab(t.label); };
+  live.forEach(t => { t.btn = document.createElement('button'); t.btn.type = 'button'; t.btn.setAttribute('role', 'tab'); t.btn.textContent = t.label; t.btn.addEventListener('click', () => pick(t)); o.tabs.append(t.btn); });
+  if (live.length) pick(live.find(t => t.label === o.tab) || live[0]);
   showAll();
   return { sync() { rows.forEach(([, r]) => r.sync && r.sync()); showAll(); }, showAll };
 };

@@ -12,92 +12,174 @@ FX.IFS = {
 };
 FX.register({
   id: 'chaosspel', group: 'Meetkundige fractals', name: 'Chaosspel en IFS',
-  blurb: 'Gooi een dobbelsteen, spring halverwege naar een hoek, herhaal. Uit puur toeval ontstaat een perfecte Sierpinski-driehoek, of een varen.',
-  info: `<p><b>Het chaosspel:</b> kies een paar hoekpunten. Begin ergens, kies willekeurig een hoek en spring een deel r van de weg daarheen. Zet een stip. Herhaal dat miljoenen keren. Bij 3 hoeken en r = ½ verschijnt de Sierpinski-driehoek. Met regels als "nooit twee keer dezelfde hoek" krijg je heel andere fractals.</p>
-  <p><b>Iterated Function Systems (IFS):</b> elke regel is een affiene afbeelding x′ = ax + by + e, y′ = cx + dy + f, met een kans p. De fractal is de unieke vorm die gelijk is aan de vereniging van verkleinde kopieën van zichzelf. Barnsley liet zo met maar 4 regels zien hoe je een varen beschrijft. Bewerk de regels hieronder (a b c d e f p per regel) om je eigen fractal te maken.</p>
-  <p>Bij de kleurmodus "per regel" krijgt elk punt de kleur van de regel die het laatst is toegepast. Zo zie je meteen welk deel welke kopie is.</p>`,
-  defaults: { kind: 'ifs', preset: 'varen', maps: FX.IFS.varen.maps, n: 5, ratio: 0.5, rule: 'none', center: false, mode: 'kleur', pal: 'goud', gamma: 0.55, exposure: 1 },
+  blurb: 'Spring steeds een stuk naar een willekeurige hoek. Uit toeval ontstaat een Sierpinski-driehoek of een varen.',
+  info: `<p><b>Het chaosspel.</b> Kies steeds een willekeurige hoek, spring een deel r van de weg daarheen en zet een stip. Bij drie hoeken en r = ½ verschijnt de Sierpinski-driehoek. Sleep de hoeken om de vorm te veranderen.</p>
+  <p><b>Kopieën.</b> Een varen werkt net zo. In plaats van naar een hoek te springen, kies je steeds één van de gekleurde kaders: elk kader is een verkleinde kopie van de hele varen. Versleep een kader aan het midden, of trek aan de twee ronde hoeken om te draaien, rekken en scheeftrekken.</p>
+  <p><b>Kleur.</b> Elk punt krijgt de kleur van de laatste sprongen. Zo zie je welk deel bij welke kopie hoort.</p>
+  <p>Achter elk kader zit een regel: x′ = ax + by + e, y′ = cx + dy + f, met een kans p.</p>`,
+  defaults: { kind: 'game', preset: 'varen', maps: FX.IFS.varen.maps, n: 3, pts: null, ratio: 0.5, rule: 'none', center: false, play: 'snel', rate: 3, handles: true, mode: 'kleur', pal: 'goud', gamma: 0.55, exposure: 1, running: true },
   params: [
-    { type: 'buttons', items: [['view', 'Beeld passend maken'], ['clear', 'Opnieuw']] },
-    { key: 'kind', type: 'select', label: 'Soort', options: [['ifs', 'IFS (affiene afbeeldingen)'], ['game', 'Chaosspel met een veelhoek']] },
-    { key: 'preset', type: 'select', label: 'Voorbeeld', options: Object.entries(FX.IFS).map(([k, v]) => [k, v.name]), show: s => s.kind === 'ifs' },
-    { key: 'maps', type: 'area', label: 'Regels: a b c d e f p', rows: 6, show: s => s.kind === 'ifs' },
+    { type: 'buttons', items: [['toggle', ''], ['clear', ''], ['view', '']] },
+    { key: 'kind', type: 'select', label: 'Soort', options: [['game', 'Chaosspel met hoeken'], ['ifs', 'Kopieën van zichzelf (IFS)']] },
+    { key: 'preset', type: 'select', label: 'Vorm', options: Object.entries(FX.IFS).map(([k, v]) => [k, v.name]), show: s => s.kind === 'ifs' },
     { key: 'n', type: 'range', label: 'Aantal hoeken', min: 3, max: 12, step: 1, int: true, show: s => s.kind === 'game' },
-    { key: 'ratio', type: 'range', label: 'Sprongfractie r', min: 0.05, max: 0.95, step: 0.001, show: s => s.kind === 'game' },
-    { key: 'rule', type: 'select', label: 'Regel', options: [['none', 'Elke hoek mag'], ['norep', 'Niet twee keer dezelfde hoek'], ['noneigh', 'Niet de buur (tegen de klok in) van de vorige'], ['noopp', 'Niet twee hoeken verder dan de vorige']], show: s => s.kind === 'game' },
-    { key: 'center', type: 'check', label: 'Middelpunt als extra doel', show: s => s.kind === 'game' },
-    { type: 'head', label: 'Weergave' },
-    { key: 'mode', type: 'select', label: 'Kleur', options: [['kleur', 'Per regel / hoek'], ['dicht', 'Dichtheid (palet)']] },
+    { key: 'ratio', type: 'range', label: 'Sprong r', min: 0.05, max: 0.95, step: 0.001, show: s => s.kind === 'game' },
+    { key: 'rule', type: 'select', label: 'Welke hoek mag?', options: [['none', 'Elke hoek'], ['norep', 'Niet dezelfde als net'], ['noneigh', 'Niet de volgende linksom'], ['noopp', 'Niet twee verder']], show: s => s.kind === 'game' },
+    { key: 'center', type: 'check', label: 'Ook naar het midden springen', show: s => s.kind === 'game' },
+    { type: 'buttons', items: [['regular', 'Hoeken weer regelmatig']], show: s => s.kind === 'game' && !!s.pts },
+    { type: 'buttons', items: [['add', 'Kopie erbij'], ['del', 'Kopie weg']], show: s => s.kind === 'ifs' },
+    { key: 'handles', type: 'check', label: 'Grepen tonen' },
+    { type: 'head', label: 'Springen' },
+    { key: 'play', type: 'select', label: 'Tempo', options: [['snel', 'Miljoenen sprongen tegelijk'], ['stap', 'Sprong voor sprong']] },
+    { key: 'rate', type: 'range', label: 'Sprongen per seconde', min: 0.5, max: 5000, step: 0.1, log: true, show: s => s.play === 'stap' },
+    { type: 'buttons', items: [['one', 'Eén sprong']], show: s => s.play === 'stap' },
+    { type: 'head', label: 'Kleur' },
+    { key: 'mode', type: 'select', label: 'Kleur', options: [['kleur', 'Per hoek of kopie'], ['dicht', 'Dichtheid']] },
     { key: 'pal', type: 'select', label: 'Palet', options: FX.palNames('seq'), show: s => s.mode === 'dicht' },
     { key: 'gamma', type: 'range', label: 'Gamma', min: 0.2, max: 2, step: 0.01 },
     { key: 'exposure', type: 'range', label: 'Belichting', min: 0.05, max: 50, step: 0.01, log: true },
+    { type: 'head', label: 'Regels' },
+    { key: 'maps', type: 'area', label: 'a b c d e f p, per kopie een regel', rows: 9, show: s => s.kind === 'ifs' },
+    { type: 'note', label: 'Kies "Kopieën van zichzelf" om de regels te bewerken.', show: s => s.kind !== 'ifs' },
   ],
   create(ctx) {
-    const s = ctx.s, cv = document.createElement('canvas'); ctx.el.append(cv);
-    const x = cv.getContext('2d'); let den, W, H, view = new FX.View2D(0, 0, 1), maps = [], cum = [], cols = [], P = [0, 0], prev = -1, total = 0, fr = 0;
+    const s = ctx.s, cv = document.createElement('canvas'), ov = document.createElement('canvas'); ov.className = 'overlay'; ctx.el.append(cv, ov);
+    const x = cv.getContext('2d'), o = ov.getContext('2d');
+    let den, W, H, view = new FX.View2D(0, 0, 1), maps = [], cum = [], cols = [], P = [0, 0], prev = -1, total = 0, fr = 0, box = [0, 0, 1, 1], log = [], last = null, acc = 0, grab = null, redraw = false, col = [1, 1, 1];
+    const corners = () => { const n = s.n | 0; return s.pts && s.pts.length === n ? s.pts : Array.from({ length: n }, (_, i) => { const a = Math.PI / 2 + i * 2 * Math.PI / n; return [Math.cos(a), Math.sin(a)]; }); };
+    const apply = (m, a, b) => [m[0] * a + m[1] * b + m[4], m[2] * a + m[3] * b + m[5]];
     function parse() {
       if (s.kind === 'game') {
-        const n = s.n | 0, r = s.ratio; maps = [];
-        for (let i = 0; i < n; i++) { const a = Math.PI / 2 + i * 2 * Math.PI / n, vx = Math.cos(a), vy = Math.sin(a); maps.push([1 - r, 0, 0, 1 - r, r * vx, r * vy, 1]); }
-        if (s.center) maps.push([1 - r, 0, 0, 1 - r, 0, 0, 1]);
+        const r = s.ratio, C = corners(); maps = C.map(([a, b]) => [1 - r, 0, 0, 1 - r, r * a, r * b, 1]);
+        if (s.center) { const mx = C.reduce((q, c) => q + c[0], 0) / C.length, my = C.reduce((q, c) => q + c[1], 0) / C.length; maps.push([1 - r, 0, 0, 1 - r, r * mx, r * my, 1]); }
       } else {
         maps = String(s.maps).split('\n').map(l => l.trim().split(/[\s,;]+/).map(Number)).filter(m => m.length >= 6 && m.slice(0, 6).every(isFinite)).map(m => [...m.slice(0, 6), isFinite(m[6]) ? Math.max(0, m[6]) : 1]);
         if (!maps.length) maps = [[0.5, 0, 0, 0.5, 0, 0, 1]];
       }
-      const tot = maps.reduce((a, m) => a + m[6], 0) || 1; let acc = 0; cum = maps.map(m => (acc += m[6] / tot));
-      cols = maps.map((_, i) => FX.hsv(i / maps.length * 0.9 + 0.02, 0.7, 1));
+      const tot = maps.reduce((a, m) => a + m[6], 0) || 1; let c = 0; cum = maps.map(m => (c += m[6] / tot));
+      cols = maps.map((_, i) => FX.hsv(i / maps.length * 0.9 + 0.02, 0.72, 1));
     }
     function fit() {
-      let px = 0, py = 0, mnx = 1e9, mxx = -1e9, mny = 1e9, mxy = -1e9; const r = FX.rng(5);
-      for (let i = 0; i < 40000; i++) { const k = pick(r(), -1, true); const m = maps[k]; const nx = m[0] * px + m[1] * py + m[4], ny = m[2] * px + m[3] * py + m[5]; px = nx; py = ny; if (i > 50) { mnx = Math.min(mnx, px); mxx = Math.max(mxx, px); mny = Math.min(mny, py); mxy = Math.max(mxy, py); } }
-      const hh = Math.max((mxy - mny) / 2, (mxx - mnx) / 2 * H / W) * 1.08 || 1;
-      view.set((mnx + mxx) / 2, (mny + mxy) / 2, hh); restart();
+      let px = 0, py = 0, q = [1e9, 1e9, -1e9, -1e9]; const r = FX.rng(5);
+      const put = (a, b) => { q[0] = Math.min(q[0], a); q[1] = Math.min(q[1], b); q[2] = Math.max(q[2], a); q[3] = Math.max(q[3], b); };
+      for (let i = 0; i < 40000; i++) { [px, py] = apply(maps[pick(r(), -1, true)], px, py); if (i > 50) put(px, py); }
+      if (![...q].every(isFinite) || q[2] - q[0] > 1e6) q = [-1, -1, 1, 1];
+      if (s.kind === 'ifs') box = q.slice(); else corners().forEach(c => put(...c));
+      const u = ctx.cw() < 700 ? 1.2 : 1.32;
+      view.set((q[0] + q[2]) / 2, (q[1] + q[3]) / 2, Math.max((q[3] - q[1]) / 2, (q[2] - q[0]) / 2 * H / W) * u || 1); restart();
     }
     function pick(u, pv, free) {
       for (let tries = 0; tries < 50; tries++) {
         let k = 0; while (k < cum.length - 1 && u > cum[k]) k++;
         if (free || s.kind !== 'game' || pv < 0 || k >= (s.n | 0) || pv >= (s.n | 0)) return k;
         const n = s.n | 0;
-        if (s.rule === 'none') return k;
-        if (s.rule === 'norep' && k !== pv) return k;
-        if (s.rule === 'noneigh' && k !== (pv + 1) % n) return k;
-        if (s.rule === 'noopp' && k !== (pv + 2) % n) return k;
+        if (s.rule === 'none' || (s.rule === 'norep' && k !== pv) || (s.rule === 'noneigh' && k !== (pv + 1) % n) || (s.rule === 'noopp' && k !== (pv + 2) % n)) return k;
         u = Math.random();
       }
       return 0;
     }
-    function restart() { den && den.clear(); total = 0; P = [0, 0]; prev = -1; }
-    function size() { const r = ctx.size(1); W = r.w; H = r.h; cv.width = W; cv.height = H; den = new FX.Density(W, H); restart(); }
-    FX.panzoom(cv, { pan(dx, dy) { view.pan(dx, dy, ctx.ch()); restart(); }, zoom(f, mx, my) { view.zoom(f, mx, my, ctx.cw(), ctx.ch()); restart(); } });
+    function restart() { if (den) den.clear(); total = 0; prev = -1; log = []; last = null; acc = 0; P = s.kind === 'game' ? [.15, .1] : [box[0] * .5 + box[2] * .5, box[1] * .5 + box[3] * .5]; redraw = true; }
+    function size() { const r = ctx.size(1); W = r.w; H = r.h; cv.width = ov.width = W; cv.height = ov.height = H; den = new FX.Density(W, H); }
+    const sc = q => view.toScreen(q[0], q[1], ctx.cw(), ctx.ch());
+
+    /* ---------- grepen: hoeken van het spel, of kaders (oorsprong + twee assen) van elke kopie ---------- */
+    const frame = m => { const [a, b, c, d] = box; return [apply(m, a, b), apply(m, c, b), apply(m, c, d), apply(m, a, d)]; };
+    function hit(mx, my) {
+      if (!s.handles) return null; const near = (q, r) => { const [a, b] = sc(q); return Math.hypot(a - mx, b - my) < r; };
+      if (s.kind === 'game') { const C = corners(); for (let i = 0; i < C.length; i++) if (near(C[i], 24)) return { t: 'c', i }; return null; }
+      for (let i = 0; i < maps.length; i++) { const f = frame(maps[i]); if (near(f[1], 16)) return { t: 'u', i }; if (near(f[3], 16)) return { t: 'v', i }; }
+      for (let i = 0; i < maps.length; i++) { const f = frame(maps[i]); if (near([(f[0][0] + f[2][0]) / 2, (f[0][1] + f[2][1]) / 2], 18)) return { t: 'm', i }; }
+      return null;
+    }
+    function moveTo(mx, my) {
+      const w = view.toWorld(mx, my, ctx.cw(), ctx.ch());
+      if (grab.t === 'c') { const C = corners().map(c => c.slice()); C[grab.i] = w; s.pts = C; }
+      else {
+        const m = maps[grab.i], f = frame(m), bw = box[2] - box[0] || 1, bh = box[3] - box[1] || 1;
+        if (grab.t === 'm') { m[4] += w[0] - (f[0][0] + f[2][0]) / 2; m[5] += w[1] - (f[0][1] + f[2][1]) / 2; }
+        else {
+          const og = f[0]; if (grab.t === 'u') { m[0] = (w[0] - og[0]) / bw; m[2] = (w[1] - og[1]) / bw; } else { m[1] = (w[0] - og[0]) / bh; m[3] = (w[1] - og[1]) / bh; }
+          /* een kopie moet kleiner zijn dan het origineel, anders loopt het spel weg */
+          for (const j of [0, 1]) { const L = Math.hypot(m[j], m[j + 2]); if (L > .97) { m[j] *= .97 / L; m[j + 2] *= .97 / L; } }
+          m[4] = og[0] - m[0] * box[0] - m[1] * box[1]; m[5] = og[1] - m[2] * box[0] - m[3] * box[1];
+        }
+        s.maps = maps.map(q => q.map(v => +v.toFixed(5)).join(' ')).join('\n');
+      }
+      parse(); restart(); ctx.sync();
+    }
+    FX.panzoom(ov, {
+      grab(mx, my) { grab = hit(mx, my); return !!grab; }, grabMove(mx, my) { moveTo(mx, my); }, grabEnd() { grab = null; },
+      hover(mx, my) { ov.style.cursor = hit(mx, my) ? 'grab' : ''; },
+      pan(dx, dy) { view.pan(dx, dy, ctx.ch()); refresh(); }, zoom(f, mx, my) { view.zoom(f, mx, my, ctx.cw(), ctx.ch()); refresh(); },
+    });
+    function refresh() { if (s.play === 'stap') redraw = true; else restart(); }
+
+    /* ---------- sprong voor sprong ---------- */
+    const dotR = () => Math.max(.7, 5 / (1 + log.length / 250)) * ctx.dpr();
+    function dot(q) { const [a, b] = sc(q), d = ctx.dpr(), c = q[2]; x.fillStyle = s.mode === 'kleur' ? `rgb(${c[0] * 255 | 0},${c[1] * 255 | 0},${c[2] * 255 | 0})` : '#fff'; const r = dotR(); if (r < 1.5) x.fillRect(a * d - r, b * d - r, 2 * r, 2 * r); else { x.beginPath(); x.arc(a * d, b * d, r, 0, 7); x.fill(); } }
+    function jump() {
+      const k = pick(Math.random(), prev, false), from = P, to = apply(maps[k], ...P); col = col.map((v, i) => (v + cols[k][i]) / 2); prev = k; P = to; last = { from, to, k };
+      total++; const q = [...to, cols[k]]; log.push(q); if (log.length > 150000) log.splice(0, 50000);
+      if (log.length < 2500 && log.length % 40 === 0) redraw = true; else dot(q);
+    }
+    function overlay() {
+      const d = ctx.dpr(), rgb = (i, a) => `rgba(${cols[i].map(v => v * 255 | 0).join()},${a})`; o.setTransform(d, 0, 0, d, 0, 0); o.clearRect(0, 0, ctx.cw() + 1, ctx.ch() + 1); o.lineJoin = o.lineCap = 'round';
+      if (s.handles && s.kind === 'ifs') maps.forEach((m, i) => {
+        const f = frame(m).map(sc), on = last && s.play === 'stap' && last.k === i, L = p => { o.beginPath(); f.forEach((q, j) => j ? o.lineTo(...q) : o.moveTo(...q)); o.closePath(); };
+        L(); o.fillStyle = rgb(i, on ? .3 : .08); o.fill(); o.strokeStyle = 'rgba(0,0,0,.7)'; o.lineWidth = 5; o.stroke(); o.strokeStyle = rgb(i, 1); o.lineWidth = 2; o.stroke();
+        for (const q of [f[1], f[3]]) { o.beginPath(); o.arc(...q, 7, 0, 7); o.fillStyle = '#fff'; o.fill(); o.lineWidth = 3; o.stroke(); }
+        const c = [(f[0][0] + f[2][0]) / 2, (f[0][1] + f[2][1]) / 2]; o.beginPath(); o.arc(...c, 11, 0, 7); o.fillStyle = rgb(i, 1); o.fill(); o.strokeStyle = '#000'; o.lineWidth = 2; o.stroke(); o.beginPath(); o.moveTo(c[0] - 5, c[1]); o.lineTo(c[0] + 5, c[1]); o.moveTo(c[0], c[1] - 5); o.lineTo(c[0], c[1] + 5); o.stroke();
+      });
+      if (s.handles && s.kind === 'game') corners().forEach((c, i) => { const [a, b] = sc(c), on = last && s.play === 'stap' && last.k === i; o.beginPath(); o.arc(a, b, on ? 19 : 14, 0, 7); o.fillStyle = rgb(i, 1); o.fill(); o.lineWidth = 3; o.strokeStyle = '#fff'; o.stroke(); o.fillStyle = '#000'; o.font = '700 14px Archivo, sans-serif'; o.textAlign = 'center'; o.textBaseline = 'middle'; o.fillText(i + 1, a, b + 1); });
+      if (s.play === 'stap' && last && s.rate <= 30) {
+        const A = sc(last.from), B = sc(last.to), T = s.kind === 'game' && last.k < (s.n | 0) ? sc(corners()[last.k]) : B;
+        o.setLineDash([2, 7]); o.strokeStyle = 'rgba(255,255,255,.6)'; o.lineWidth = 2; o.beginPath(); o.moveTo(...B); o.lineTo(...T); o.stroke(); o.setLineDash([]);
+        o.strokeStyle = '#000'; o.lineWidth = 6; o.beginPath(); o.moveTo(...A); o.lineTo(...B); o.stroke(); o.strokeStyle = rgb(last.k, 1); o.lineWidth = 3; o.stroke();
+        o.beginPath(); o.arc(...A, 4, 0, 7); o.fillStyle = '#fff'; o.fill(); o.beginPath(); o.arc(...B, 8, 0, 7); o.fillStyle = rgb(last.k, 1); o.fill(); o.strokeStyle = '#fff'; o.lineWidth = 2.5; o.stroke();
+      }
+    }
     size(); parse(); fit();
     return {
       resize() { size(); fit(); },
       param(k) {
-        if (['pal', 'gamma', 'exposure'].includes(k)) return;
+        if (['pal', 'gamma', 'exposure', 'handles', 'rate'].includes(k)) return;
         if (k === 'preset') { s.maps = FX.IFS[s.preset].maps; ctx.sync(); }
-        if (k === 'mode') { restart(); return; }
-        parse(); if (['rule'].includes(k)) restart(); else fit();
+        if (k === 'n') { s.pts = null; ctx.sync(); }
+        if (['mode', 'play'].includes(k)) { restart(); return; }
+        parse(); if (k === 'rule' || k === 'ratio' || k === 'center') restart(); else fit();
       },
-      action(a) { if (a === 'view') fit(); if (a === 'clear') restart(); },
-      frame() {
-        const n = den.n, c = den.c, u = view.upp(H), x0 = view.cx - W / 2 * u, y0 = view.cy + H / 2 * u, col = s.mode === 'kleur';
-        const t0 = performance.now(); let [px, py] = P, cnt = 0, pv = prev;
-        /* kleur volgt de rij gekozen regels: mengen met de vorige kleur geeft zachte overgangen */
-        let cr = 1, cg = 1, cb = 1;
-        while (performance.now() - t0 < 14) {
-          for (let i = 0; i < 20000; i++) {
-            const k = pick(Math.random(), pv, false), m = maps[k];
-            const nx = m[0] * px + m[1] * py + m[4], ny = m[2] * px + m[3] * py + m[5]; px = nx; py = ny; pv = k;
-            const q = cols[k]; cr = (cr + q[0]) * 0.5; cg = (cg + q[1]) * 0.5; cb = (cb + q[2]) * 0.5;
-            if (total + cnt + i < 30) continue;
-            const ix = ((px - x0) / u) | 0, iy = ((y0 - py) / u) | 0;
-            if (ix >= 0 && iy >= 0 && ix < W && iy < H) { const j = iy * W + ix; n[j]++; if (col) { c[j * 3] += cr; c[j * 3 + 1] += cg; c[j * 3 + 2] += cb; } }
-          }
-          cnt += 20000;
+      action(a) {
+        if (a === 'scene:stap') { Object.assign(s, { kind: 'game', n: 3, pts: null, ratio: .5, rule: 'none', center: false, play: 'stap', rate: 3, handles: true, running: true }); parse(); fit(); ctx.sync(); }
+        if (a === 'toggle') s.running = !s.running;
+        if (a === 'view') fit(); if (a === 'clear') { s.running = true; restart(); }
+        if (a === 'one') { s.running = false; jump(); }
+        if (a === 'regular') { s.pts = null; parse(); fit(); }
+        if (a === 'add') { const w = (box[0] + box[2]) / 2, h = (box[1] + box[3]) / 2; s.maps += `\n0.4 0 0 0.4 ${(w * .6).toFixed(4)} ${(h * .6).toFixed(4)} ${(maps.reduce((q, m) => q + m[6], 0) / maps.length).toFixed(3)}`; parse(); restart(); }
+        if (a === 'del' && maps.length > 1) { s.maps = String(s.maps).trim().split('\n').slice(0, -1).join('\n'); parse(); restart(); }
+      },
+      frame(dt) {
+        if (s.play === 'stap') {
+          if (s.running) { acc += dt * s.rate; const n = Math.min(4000, Math.floor(acc)); acc -= n; for (let i = 0; i < n; i++) jump(); }
+          if (redraw) { x.fillStyle = '#000'; x.fillRect(0, 0, W, H); log.forEach(dot); redraw = false; }
+          overlay(); ctx.status(`${total.toLocaleString('nl')} sprongen · ${last ? (s.kind === 'game' ? 'naar hoek ' : 'met kopie ') + (last.k + 1) : ''}`); return;
         }
-        P = [px, py]; prev = pv; total += cnt;
-        if (++fr % 4 === 0 || total < 3e5) den.render(x, { palette: s.pal, gamma: s.gamma, exposure: s.exposure, mode: s.mode });
-        ctx.status(`${(total / 1e6).toFixed(1)} miljoen punten · ${maps.length} regels`);
+        if (s.running || total < 2e5) {
+          const n = den.n, c = den.c, u = view.upp(H), x0 = view.cx - W / 2 * u, y0 = view.cy + H / 2 * u, useCol = s.mode === 'kleur', t0 = performance.now(); let [px, py] = P, cnt = 0, pv = prev, [cr, cg, cb] = col;
+          while (performance.now() - t0 < 12) {
+            for (let i = 0; i < 20000; i++) {
+              const k = pick(Math.random(), pv, false), m = maps[k], nx = m[0] * px + m[1] * py + m[4], ny = m[2] * px + m[3] * py + m[5]; px = nx; py = ny; pv = k;
+              const q = cols[k]; cr = (cr + q[0]) * 0.5; cg = (cg + q[1]) * 0.5; cb = (cb + q[2]) * 0.5;
+              if (total + cnt + i < 30) continue;
+              const ix = Math.floor((px - x0) / u), iy = Math.floor((y0 - py) / u);
+              if (ix >= 0 && iy >= 0 && ix < W && iy < H) { const j = iy * W + ix; n[j]++; if (useCol) { c[j * 3] += cr; c[j * 3 + 1] += cg; c[j * 3 + 2] += cb; } }
+            }
+            cnt += 20000;
+          }
+          if (!isFinite(px) || Math.abs(px) > 1e9) { px = py = 0; }
+          P = [px, py]; prev = pv; col = [cr, cg, cb]; total += cnt; redraw = true;
+        }
+        if (++fr % 4 === 0 || total < 1.5e6) { den.render(x, { palette: s.pal, gamma: s.gamma, exposure: s.exposure, mode: s.mode }); }
+        overlay(); ctx.status(`${(total / 1e6).toFixed(1).replace('.', ',')} miljoen sprongen · ${maps.length} ${s.kind === 'game' ? 'doelen' : 'kopieën'}`);
       },
       destroy() { }
     };

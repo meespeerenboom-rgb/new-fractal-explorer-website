@@ -60,28 +60,46 @@ FX.DP = {
 
 /* GLSL-versie van dezelfde fysica */
 FX.DP.glsl = `
+/* eigen sinus: de ingebouwde mag op videokaarten zo onnauwkeurig zijn dat dunne stabiele eilanden verdwijnen */
+float sn(float x){ x-=6.28318530718*floor(x*.15915494309+.5); if(abs(x)>1.57079632679) x=sign(x)*3.14159265359-x; float y=x*x;
+  return x+x*y*(-1.6666666667e-1+y*(8.3333333333e-3+y*(-1.9841269841e-4+y*(2.7557319224e-6-y*2.5052108385e-8)))); }
+float cs(float x){ return sn(x+1.57079632679); }
 uniform vec4 P; uniform float g, damp; uniform int rod;
 vec4 derivP(vec4 s){
   float t1=s.x,t2=s.y,w1=s.z,w2=s.w,m1=P.x,m2=P.y,l1=P.z,l2=P.w;
-  float d=t1-t2, sd=sin(d), cd=cos(d), den=2.*m1+m2-m2*cos(2.*d);
-  float a1=(-g*(2.*m1+m2)*sin(t1)-m2*g*sin(t1-2.*t2)-2.*sd*m2*(w2*w2*l2+w1*w1*l1*cd))/(l1*den);
-  float a2=(2.*sd*(w1*w1*l1*(m1+m2)+g*(m1+m2)*cos(t1)+w2*w2*l2*m2*cd))/(l2*den);
+  float d=t1-t2, sd=sn(d), cd=cs(d), den=2.*m1+m2-m2*cs(2.*d);
+  float a1=(-g*(2.*m1+m2)*sn(t1)-m2*g*sn(t1-2.*t2)-2.*sd*m2*(w2*w2*l2+w1*w1*l1*cd))/(l1*den);
+  float a2=(2.*sd*(w1*w1*l1*(m1+m2)+g*(m1+m2)*cs(t1)+w2*w2*l2*m2*cd))/(l2*den);
   return vec4(w1,w2,a1-damp*w1,a2-damp*w2);
 }
 vec4 derivR(vec4 s){
-  float m=P.x,l=P.z,d=s.x-s.y,c=cos(d),k=6./(m*l*l),den=16.-9.*c*c;
+  float m=P.x,l=P.z,d=s.x-s.y,c=cs(d),k=6./(m*l*l),den=16.-9.*c*c;
   float w1=k*(2.*s.z-3.*c*s.w)/den, w2=k*(8.*s.w-3.*c*s.z)/den;
-  float q=w1*w2*sin(d), h=.5*m*l*l;
-  return vec4(w1,w2,-h*(q+3.*g/l*sin(s.x))-damp*s.z,-h*(-q+g/l*sin(s.y))-damp*s.w);
+  float q=w1*w2*sn(d), h=.5*m*l*l;
+  return vec4(w1,w2,-h*(q+3.*g/l*sn(s.x))-damp*s.z,-h*(-q+g/l*sn(s.y))-damp*s.w);
 }
 vec4 deriv(vec4 s){ return rod==1 ? derivR(s) : derivP(s); }
 vec4 rk4(vec4 s, float dt){ vec4 k1=deriv(s),k2=deriv(s+.5*dt*k1),k3=deriv(s+.5*dt*k2),k4=deriv(s+dt*k3); return s+dt/6.*(k1+2.*k2+2.*k3+k4); }
+/* exacte afgeleide van deriv in richting v: zo groeit een oneindig kleine verstoring, zonder afrondruis */
+vec4 derivT(vec4 s, vec4 v){
+  float d=s.x-s.y, dd=v.x-v.y, sd=sn(d), cd=cs(d), w1=s.z, w2=s.w;
+  if(rod==1){ float m=P.x,l=P.z,k=6./(m*l*l),h=.5*m*l*l,dc=-sd*dd,den=16.-9.*cd*cd,r=-18.*cd*dc/den;
+    float a=k*(2.*w1-3.*cd*w2)/den, b=k*(8.*w2-3.*cd*w1)/den, da=k*(2.*v.z-3.*(dc*w2+cd*v.w))/den-a*r, db=k*(8.*v.w-3.*(dc*w1+cd*v.z))/den-b*r;
+    float dq=(da*b+a*db)*sd+a*b*cd*dd; return vec4(da,db,-h*(dq+3.*g/l*cs(s.x)*v.x)-damp*v.z,-h*(-dq+g/l*cs(s.y)*v.y)-damp*v.w); }
+  float m1=P.x,m2=P.y,l1=P.z,l2=P.w,M=m1+m2,den=2.*m1+m2-m2*cs(2.*d),r=2.*m2*sn(2.*d)*dd/den;
+  float A=w2*w2*l2+w1*w1*l1*cd, B=w1*w1*l1*M+g*M*cs(s.x)+w2*w2*l2*m2*cd;
+  float n1=-g*(2.*m1+m2)*sn(s.x)-m2*g*sn(s.x-2.*s.y)-2.*sd*m2*A;
+  float dn1=-g*(2.*m1+m2)*cs(s.x)*v.x-m2*g*cs(s.x-2.*s.y)*(v.x-2.*v.y)-2.*m2*(cd*dd*A+sd*(2.*w2*v.w*l2+2.*w1*v.z*l1*cd-w1*w1*l1*sd*dd));
+  float dn2=2.*cd*dd*B+2.*sd*(2.*w1*v.z*l1*M-g*M*sn(s.x)*v.x+2.*w2*v.w*l2*m2*cd-w2*w2*l2*m2*sd*dd);
+  return vec4(v.z,v.w,(dn1-n1*r)/(l1*den)-damp*v.z,(dn2-2.*sd*B*r)/(l2*den)-damp*v.w); }
+void rk4T(inout vec4 s, inout vec4 v, float dt){ vec4 k1=deriv(s),j1=derivT(s,v),a=s+.5*dt*k1,k2=deriv(a),j2=derivT(a,v+.5*dt*j1); a=s+.5*dt*k2; vec4 k3=deriv(a),j3=derivT(a,v+.5*dt*j2); a=s+dt*k3; vec4 k4=deriv(a),j4=derivT(a,v+dt*j3);
+  s+=dt/6.*(k1+2.*k2+2.*k3+k4); v+=dt/6.*(j1+2.*j2+2.*j3+j4); }
 float energy(vec4 s){
-  if(rod==1){ float m=P.x,l=P.z,c=cos(s.x-s.y),k=6./(m*l*l),den=16.-9.*c*c;
+  if(rod==1){ float m=P.x,l=P.z,c=cs(s.x-s.y),k=6./(m*l*l),den=16.-9.*c*c;
     float w1=k*(2.*s.z-3.*c*s.w)/den, w2=k*(8.*s.w-3.*c*s.z)/den;
-    return m*l*l/6.*(w2*w2+4.*w1*w1+3.*w1*w2*c)-.5*m*g*l*(3.*cos(s.x)+cos(s.y)); }
+    return m*l*l/6.*(w2*w2+4.*w1*w1+3.*w1*w2*c)-.5*m*g*l*(3.*cs(s.x)+cs(s.y)); }
   float m1=P.x,m2=P.y,l1=P.z,l2=P.w;
-  return .5*m1*l1*l1*s.z*s.z+.5*m2*(l1*l1*s.z*s.z+l2*l2*s.w*s.w+2.*l1*l2*s.z*s.w*cos(s.x-s.y))-(m1+m2)*g*l1*cos(s.x)-m2*g*l2*cos(s.y);
+  return .5*m1*l1*l1*s.z*s.z+.5*m2*(l1*l1*s.z*s.z+l2*l2*s.w*s.w+2.*l1*l2*s.z*s.w*cs(s.x-s.y))-(m1+m2)*g*l1*cs(s.x)-m2*g*l2*cs(s.y);
 }`;
 
 /* ======================= Dubbele-slingerfractal ======================= */
@@ -93,12 +111,13 @@ FX.register({
   <p><b>Gladde vlakken</b> zijn orde: buren bewegen gelijk op. <b>Ruis</b> is chaos: buren zijn elkaar kwijt.</p>
   <p><b>Zoomen</b> zet de tijd niet terug. Het nieuwe stukje wordt opnieuw doorgerekend tot hetzelfde moment. Met de tijdbalk spring je naar elk ander moment.</p>
   <p><b>Chaos meten.</b> Bij "Orde of chaos" loopt naast elke slinger een schaduwslinger die bijna gelijk begint. Hoe sneller die twee uiteenlopen, hoe lichter de pixel (de Lyapunov-exponent λ).</p>
+  <p><b>Stabiel</b> laat elke plek zien waar een minieme verschuiving niet uitgroeit tot chaos. De rest wordt gedimd. Een stip staat op een baan die zichzelf steeds herhaalt; klik erop om hem te volgen. Er zijn er oneindig veel: zoom in om meer te vinden.</p>
   <p><b>De witte lijn</b> is de energiegrens. Daarbinnen kan geen arm over de top.</p>
   <p class="note">De videokaart rekent met ongeveer 7 cijfers. Onder een beeldbreedte van 10⁻⁴ rad wordt het beeld korrelig. In de chaotische delen kan de slinger op het kaartje (16 cijfers) daardoor later iets anders lopen dan zijn pixel.</p>`,
   defaults: {
     ...FX.DP.physDefaults, plane: 'tt', t1: 0, t2: 0, w1: 0, w2: 0,
     mode: 'angles', pal: 'regenboog', spal: 'ijs', img: 'kaart', dimOut: true, posN: 120000, posSize: 1.5, legend: true, flipBg: '#000000',
-    showPath: true, card: true, lens: true, axes: true, buren: false, nbD: 4, grid: 'uit', gridN: 14, pix: false, gridDim: .75, traceT: 20,
+    showPath: true, card: true, lens: true, axes: true, buren: false, nbD: 4, stab: false, stabPts: true, stabT: 100, grid: 'uit', gridN: 14, pix: false, gridDim: .75, traceT: 20,
     pitch: 300, orbit: '', dt: 0.01, steps: 2, res: 1, eps: 1e-4, lscale: 1, contour: 'line', running: true,
   },
   params: [
@@ -127,6 +146,12 @@ FX.register({
     { type: 'slot', key: 'insp' },
     { type: 'buttons', items: [['listen', 'Laat horen'], ['stopaudio', 'Stil']] },
     { key: 'pitch', type: 'range', label: 'Toonhoogte', min: 30, max: 2000, step: 1, int: true, log: true },
+    { type: 'head', label: 'Stabiel' },
+    { key: 'stab', type: 'check', label: 'Stabiele gebieden tonen' },
+    { key: 'stabPts', type: 'check', label: 'Stippen op herhalende banen', show: s => s.stab },
+    { type: 'buttons', items: [['stabNext', 'Volgende stip']], show: s => s.stab },
+    { type: 'slot', key: 'stab', show: s => s.stab },
+    { key: 'stabT', type: 'range', label: 'Controletijd (s)', min: 50, max: 400, step: 10, show: s => s.stab },
     { type: 'head', label: 'Raster' },
     { key: 'grid', type: 'select', label: 'Raster over de fractal', options: [['uit', 'Geen'], ['slingers', 'Bewegende slingers'], ['sporen', 'Sporen (galerij)'], ['beide', 'Sporen en slingers']] },
     { key: 'pix', type: 'check', label: 'Eén kleurvak per slinger' },
@@ -166,17 +191,18 @@ void main(){
   ivec2 ip=ivec2(gl_FragCoord.xy);
   if(init==1){
     vec2 q=view.xy+(uv*2.-1.)*view.zw;
-    vec4 s=ic(q); oA=s; oB=s+vec4(eps,-eps,eps,-eps)*.5; oX=vec4(-1.,energy(s),0.,0.); return;
+    vec4 s=ic(q); oA=s; oB=lyap==2 ? vec4(.5,-.5,.5,-.5) : s+vec4(eps,-eps,eps,-eps)*.5; oX=vec4(-1.,energy(s),0.,0.); return;
   }
   vec4 s=texelFetch(A,ip,0), sh=texelFetch(B,ip,0), x=texelFetch(X,ip,0);
   float t=t0;
   for(int i=0;i<steps;i++){
-    s=rk4(s,dt); t+=dt;
+    if(lyap==2){ rk4T(s,sh,dt); float L=length(sh); x.z+=log(L); sh/=L; } else s=rk4(s,dt);
+    t+=dt;
     if(lyap==1) sh=rk4(sh,dt);
     /* omslaan: hoek door ±π; hoek terugzetten in [-π,π] (behoudt precisie) */
     for(int k=0;k<2;k++){
       float a = k==0 ? s.x : s.y;
-      if(abs(a)>PI){ float w=TAU*sign(a); if(k==0){s.x-=w;sh.x-=w;}else{s.y-=w;sh.y-=w;} x.w+=1.; if(x.x<0.) x.x=t; }
+      if(abs(a)>PI){ float w=TAU*sign(a); float w2=lyap==2?0.:w; if(k==0){s.x-=w;sh.x-=w2;}else{s.y-=w;sh.y-=w2;} x.w+=1.; if(x.x<0.) x.x=t; }
     }
     if(lyap==1){
       vec4 d=sh-s; d.xy=wrapd(d.xy); float L=length(d);
@@ -187,11 +213,15 @@ void main(){
 }`);
 
     const disp = FX.gl.program(gl, FX.GLSL_HEAD + FX.DP.glsl + `
-uniform sampler2D A,X,pal,img,atlas; uniform int mode, contour, plane, dimOut; uniform float t, lscale, Emin, flipScale, cellLine; uniform vec4 view, simV; uniform vec3 flipBg; uniform vec2 cells;
+uniform sampler2D A,X,pal,img,atlas,stabX; uniform vec4 stabV; uniform float stabThr; uniform int stabOn; uniform int mode, contour, plane, dimOut; uniform float t, lscale, Emin, flipScale, cellLine; uniform vec4 view, simV; uniform vec3 flipBg; uniform vec2 cells;
 out vec4 o;
 vec3 pc(float x){ return texture(pal,vec2(x,.5)).rgb; }
 /* van plek op het scherm naar plek in de berekende toestand (die mag van een eerdere weergave zijn) */
 vec2 su(vec2 u){ return (view.xy+(u*2.-1.)*view.zw-simV.xy)/simV.zw*.5+.5; }
+/* stabiel = de groei van een kleine verstoring blijft onder de drempel; losse ruispixels tellen niet mee */
+bool vast(vec2 p){ vec2 u=(p-stabV.xy)/stabV.zw*.5+.5; if(any(lessThan(u,vec2(0.)))||any(greaterThan(u,vec2(1.)))) return false;
+  ivec2 n=textureSize(stabX,0), c=ivec2(u*vec2(n)); if(!(texelFetch(stabX,min(c,n-1),0).z<stabThr)) return false; int k=0;
+  for(int i=-1;i<2;i++) for(int j=-1;j<2;j++) if(texelFetch(stabX,clamp(c+ivec2(i,j),ivec2(0),n-1),0).z<stabThr) k++; return k>3; }
 bool uit(vec2 u){ return any(lessThan(u,vec2(0.)))||any(greaterThan(u,vec2(1.))); }
 void main(){
   if(mode==9){ vec2 tl=floor(uv*vec2(3.,2.)), lu=fract(uv*vec2(3.,2.)), q=su(lu); if(uit(q)){o=vec4(.06,.06,.07,1.);return;} vec4 s2=texture(A,q); vec2 iu=fract(vec2(s2.x,-s2.y)/TAU+.5);
@@ -214,8 +244,13 @@ void main(){
   if(cells.x>0.){ vec2 f=fract(uv*cells), e=min(f,1.-f)/fwidth(uv*cells); c*=mix(1.,smoothstep(.0,1.6,min(e.x,e.y)),cellLine); }
   else {
     if(contour==2 && x.y<Emin) c=mix(c,vec3(.8,.05,.08),.6);
-    if(contour==1){ float f=x.y-Emin, w=fwidth(f); c=mix(c,vec3(1.),(1.-smoothstep(0.,1.5*w,abs(f)))*.85); }
+    if(contour==1){ vec2 n=vec2(textureSize(X,0)), a=clamp(sv*n-.5,vec2(0.),n-1.001), b=fract(a); ivec2 i=ivec2(a); /* vloeiend tussen de punten, ook bij lage resolutie */
+      float f=mix(mix(texelFetch(X,i,0).y,texelFetch(X,i+ivec2(1,0),0).y,b.x),mix(texelFetch(X,i+ivec2(0,1),0).y,texelFetch(X,i+1,0).y,b.x),b.y)-Emin, w=max(fwidth(f),1e-6); c=mix(c,vec3(1.),(1.-smoothstep(0.,1.5*w,abs(f)))*.85); }
   }
+  if(stabOn==1){ vec2 w=view.xy+(uv*2.-1.)*view.zw, d=vec2(dFdx(uv.x),dFdy(uv.y))*2.*view.zw*1.5; bool m=vast(w);
+    bool rand=vast(w+vec2(d.x,0.))!=m||vast(w-vec2(d.x,0.))!=m||vast(w+vec2(0.,d.y))!=m||vast(w-vec2(0.,d.y))!=m;
+    if(!m) c=mix(vec3(dot(c,vec3(.3,.6,.1))),c,.3)*.32;
+    if(rand) c=vec3(.35,1.,.72); }
   o=vec4(c,1.);
 }`);
     const PTS = FX.gl.program(gl, `#version 300 es
@@ -301,9 +336,10 @@ void main(){ vec2 u=gl_FragCoord.xy/n, q=(view.xy+(u*2.-1.)*view.zw-simV.xy)/sim
 
 
     /* ---------- rekenmotor: `cur` is de getoonde toestand, `job` rekent een nieuwe weergave door tot stap K ---------- */
-    let cur = null, job = null, K = 0, pool = [], fence = null, late = 0, spent = 0, lastDt = s.dt, rate = 2e7, needL = false;
+    let cur = null, job = null, K = 0, pool = [], fence = null, fenceAt = 0, late = 0, spent = 0, lastDt = s.dt, rate = 2e7, needL = false;
     const LO = 4, sizes = lo => lo ? [Math.max(1, Math.ceil(W / LO)), Math.max(1, Math.ceil(H / LO))] : [W, H];
-    const fits = f => [0, 1].some(l => { const [w, h] = sizes(l); return f.w === w && f.h === h; });
+    let stabWH = [0, 0];
+    const fits = f => [sizes(false), sizes(true), stabWH].some(([w, h]) => f.w === w && f.h === h);
     function alloc(w, h) { const i = pool.findIndex(f => f.w === w && f.h === h); if (i >= 0) return pool.splice(i, 1)[0]; return FX.gl.fbo(gl, [0, 1, 2].map(() => FX.gl.tex(gl, w, h)), w, h); }
     function release(f) { if (f) fits(f) ? pool.push(f) : FX.gl.freeFB(gl, f); }
     function physU() { const p = FX.DP.params(s); return { P: [p.m1, p.m2, p.l1, p.l2], g: p.g, damp: p.damp, rod: s.rod ? 1 : 0 }; }
@@ -313,11 +349,83 @@ void main(){ vec2 u=gl_FragCoord.xy/n, q=(view.xy+(u*2.-1.)*view.zw-simV.xy)/sim
       upd.use().set({ ...physU(), init: 1, view: v, base: [s.t1, s.t2, s.w1, s.w2], plane: planeIdx[s.plane], eps: s.eps }).draw(f);
       return { f, k: 0, view: v, key, lo };
     }
-    function advance(S, n) {
+    /* aparte, lange simulatie die per pixel meet of een kleine verstoring uitgroeit (Lyapunov) */
+    const SDT = .01; let stab = null, stabOk = null, stabKey = '', stabAt = 0, stabRB = null, isl = [], islCfg = '', gen = null, islI = -1;
+    const stabCfg = () => cfg().split(',').slice(0, 12).join();
+    const thr = T => 8.5 + Math.log(Math.max(.05, T * Math.sqrt(s.g / s.l1 / 9.81) / 100)); /* geijkt in 64-bit: regelmatig blijft hieronder */
+    function stepStab(v) {
+      if (!s.stab || build || job) return;
+      const c = stabCfg(), key = [c, v.join(), s.stabT, W, H].join('|');
+      if (islCfg !== c) { islCfg = c; isl = []; islI = -1; gen = null; stabRB = null; if (stabOk) { release(stabOk.f); stabOk = null; } }
+      if (key !== stabKey) { stabKey = key; stabAt = performance.now(); if (stab) { release(stab.f); stab = null; } gen = null; stabRB = null; }
+      const N = Math.round(s.stabT / SDT);
+      if (!stab && !(stabOk && stabOk.key === key)) {
+        if (performance.now() - stabAt < 250) return;
+        const px = Math.max(2.4e4, Math.min(6e5, W * H, rate * 80 / N)), a = Math.sqrt(px * W / H); stabWH = [Math.round(a), Math.round(px / a)];
+        const f = alloc(...stabWH); upd.use().set({ ...physU(), init: 1, view: v, base: [s.t1, s.t2, s.w1, s.w2], plane: planeIdx[s.plane], eps: 1, lyap: 2 }).draw(f); stab = { f, k: 0, view: v, key };
+      }
+      if (stab) {
+        advance(stab, Math.min(N - stab.k, Math.max(1, Math.floor(rate * (s.running ? .3 : .5) / (stab.f.w * stab.f.h)))), { dt: SDT, eps: 1, lyap: 2 });
+        if (stab.k >= N) { if (stabOk) release(stabOk.f); stabOk = stab; stab = null;
+          const { w, h, fb } = stabOk.f, pbo = gl.createBuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, fb); gl.readBuffer(gl.COLOR_ATTACHMENT2); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, pbo); gl.bufferData(gl.PIXEL_PACK_BUFFER, w * h * 16, gl.STREAM_READ); gl.readPixels(0, 0, w, h, gl.RGBA, gl.FLOAT, 0); gl.readBuffer(gl.COLOR_ATTACHMENT0); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null); gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+          stabRB = { pbo, w, h, view: v, sync: gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0) }; gl.flush(); }
+      }
+    }
+    function readStab() {
+      if (stabRB) { const r = stabRB, st = gl.clientWaitSync(r.sync, 0, 0); if (st === gl.ALREADY_SIGNALED || st === gl.CONDITION_SATISFIED) { const d = new Float32Array(r.w * r.h * 4); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, r.pbo); gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, d); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null); gl.deleteBuffer(r.pbo); gl.deleteSync(r.sync); stabRB = null; gen = islands(d, r.w, r.h, r.view, thr(s.stabT)); } }
+      if (gen) { const t0 = performance.now(); while (performance.now() - t0 < 8) if (gen.next().done) { gen = null; break; } }
+    }
+    /* eilanden zoeken in het masker, elk nameten in 64-bit en daarna de baan opzoeken die zichzelf herhaalt */
+    function* islands(D, w, h, v, lim) {
+      const ok = new Uint8Array(w * h), lab = new Int32Array(w * h), dist = new Float32Array(w * h), P = FX.DP.params(s), tt = s.plane === 'tt', W2 = Math.sqrt(P.g / P.l1);
+      const wx = i => v[0] + ((i + .5) / w * 2 - 1) * v[2], wy = j => v[1] + ((j + .5) / h * 2 - 1) * v[3];
+      const angX = s.plane !== 'ww', angY = tt;
+      for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) { const q = j * w + i; ok[q] = D[q * 4 + 2] < lim && !(angX && Math.abs(wx(i)) > Math.PI) && !(angY && Math.abs(wy(j)) > Math.PI) ? 1 : 0; }
+      yield;
+      for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) { const q = j * w + i; dist[q] = !ok[q] ? 0 : Math.min(i ? dist[q - 1] : 0, j ? dist[q - w] : 0) + 1; }
+      for (let j = h - 1; j >= 0; j--) for (let i = w - 1; i >= 0; i--) { const q = j * w + i; if (ok[q]) dist[q] = Math.min(dist[q], (i < w - 1 ? dist[q + 1] : 0) + 1, (j < h - 1 ? dist[q + w] : 0) + 1); }
+      yield;
+      const comps = []; let n = 0;
+      for (let q0 = 0; q0 < w * h; q0++) if (ok[q0] && !lab[q0]) { n++; const st = [q0], all = []; lab[q0] = n; let best = q0; while (st.length) { const q = st.pop(), i = q % w; all.push(q); if (dist[q] > dist[best]) best = q; for (const [r, c] of [[q - 1, i > 0], [q + 1, i < w - 1], [q - w, q >= w], [q + w, q < w * (h - 1)]]) if (c && ok[r] && !lab[r]) { lab[r] = n; st.push(r); } } if (all.length > 3) comps.push({ n, best, all }); }
+      yield;
+      const labAt = p => { const i = Math.floor(((p[0] - v[0]) / v[2] * .5 + .5) * w), j = Math.floor(((p[1] - v[1]) / v[3] * .5 + .5) * h); return i < 0 || j < 0 || i >= w || j >= h ? 0 : lab[j * w + i]; };
+      comps.sort((a, b) => b.all.length - a.all.length);
+      const todo = [];
+      for (const c of comps.slice(0, 250)) {
+        const have = isl.filter(m => labAt(m.p) === c.n), want = Math.min(26, Math.ceil(c.all.length / (w * h) * 90)); /* grote gebieden bevatten veel herhalende banen */
+        if (have.length) { if (!s.damp && have.length < want) todo.push([null, c, want - have.length]); continue; }
+        const p = [wx(c.best % w), wy(Math.floor(c.best / w))], a = FX.DP.ic(s, ...p), b = a.slice(); b[0] += 5e-5; b[1] -= 5e-5; b[2] += 5e-5; b[3] -= 5e-5; let sum = 0; const TT = 2 * s.stabT, K2 = Math.round(TT / SDT);
+        for (let k = 1; k <= K2; k++) { FX.DP.rk4(a, P, SDT, s.rod); FX.DP.rk4(b, P, SDT, s.rod); if (k % 5 === 0) { let L = 0; for (let q = 0; q < 4; q++) L += (b[q] - a[q]) ** 2; L = Math.sqrt(L) || 1e-300; sum += Math.log(L / 1e-4); for (let q = 0; q < 4; q++) b[q] = a[q] + (b[q] - a[q]) * 1e-4 / L; } if (k % 1500 === 0) yield; }
+        if (sum > thr(TT) + 1) continue;
+        const rust = tt && !s.w1 && !s.w2 && labAt([0, 0]) === c.n, m = { p: rust ? [0, 0] : p, T: rust ? 0 : -1, size: c.all.length }; isl.push(m); if (!s.damp) todo.push([rust ? null : m, c, want]);
+      }
+      /* hoe dicht keert de slinger terug bij zijn begintoestand? */
+      const back = p => { const s0 = FX.DP.ic(s, ...p), a = s0.slice(), u = [1, 1, s.rod ? 1 : 1 / W2, s.rod ? 1 : 1 / W2], df = () => a.map((q, i) => (i < 2 ? wrap(q - s0[i]) : q - s0[i]) * u[i]); let pr = [0, 0, 0, 0], best = [9, 0], far = 0;
+        for (let k = 1; k <= 2000; k++) { FX.DP.rk4(a, P, SDT, s.rod); const c = df(), r = Math.hypot(...c); far = Math.max(far, r);
+          if (far > .3 && r < far * .5) { let e = 0, f = 0; for (let i = 0; i < 4; i++) { const g = c[i] - pr[i]; e += g * g; f -= pr[i] * g; } const z = Math.max(0, Math.min(1, f / e)), d = Math.hypot(...c.map((q, i) => pr[i] + (q - pr[i]) * z)); if (d < best[0] - 1e-4) best = [d, (k - 1 + z) * SDT]; }
+          pr = c; } return best; };
+      /* een stabiele baan is na tien rondes nog steeds terug; een instabiele is dan weggelopen */
+      const blijft = (p, T) => { const s0 = FX.DP.ic(s, ...p), a = s0.slice(), n = Math.ceil(10 * T / SDT), u = s.rod ? 1 : 1 / W2; for (let k = 0; k < n; k++) FX.DP.rk4(a, P, 10 * T / n, s.rod); return Math.hypot(wrap(a[0] - s0[0]), wrap(a[1] - s0[1]), (a[2] - s0[2]) * u, (a[3] - s0[3]) * u) < .15; };
+      for (const [m0, c, want] of todo) {
+        let m = m0, left = want; const M = Math.min(260, 24 + want * 9), top = [], gap = want > 1 ? v[3] * .1 : 0, far = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1]) >= gap;
+        for (let k = 0; k < M; k++) { const q = c.all[Math.floor(((k * .6180339887 + .5) % 1) * c.all.length)], p = [wx(q % w), wy(Math.floor(q / w))]; top.push([...back(p), p]); if (k % 4 === 3) yield; }
+        top.sort((a, b) => a[0] + a[1] * 2e-3 - b[0] - b[1] * 2e-3);
+        const tried = [];
+        for (const start of top) {
+          if (left <= 0 || tried.length >= 4 + want * 2) break;
+          let [d, T, p] = start; if (d > .5 || !tried.every(q => far(p, q)) || !isl.every(o => o === m || far(p, o.p))) continue; tried.push(p);
+          let step = Math.max(v[2] / w * 2, Math.min(v[3] * .04, Math.sqrt(c.all.length) * v[2] / w * .3));
+          for (let it = 0; it < 26 && d > 1e-3; it++) { let got = false; for (const [e, f] of [[1, 0], [-1, 0], [0, 1], [0, -1], [.7, .7], [-.7, -.7], [.7, -.7], [-.7, .7]]) { const q = [p[0] + e * step, p[1] + f * step]; if (labAt(q) !== c.n) continue; const [d2, T2] = back(q); if (d2 < d) { d = d2; T = T2; p = q; got = true; break; } } if (!got) step /= 2; yield; }
+          if (d < .003 && isl.every(o => o === m || far(p, o.p)) && blijft(p, T)) { if (m) { if (sel && sel[0] === m.p[0] && sel[1] === m.p[1]) { sel = p.slice(); s._sel = sel; } m.p = p; m.T = T; m = null; } else isl.push({ p, T, size: c.all.length }); left--; }
+          yield;
+        }
+      }
+    }
+    function advance(S, n, o = { dt: s.dt, eps: s.eps, lyap: needL ? 1 : 0 }) {
       while (n > 0) { /* korte pakketjes: zo blijft het scherm vloeiend */
         const m = Math.min(n, 64), out = alloc(S.f.w, S.f.h);
-        upd.use().set({ ...physU(), init: 0, A: S.f.texs[0], B: S.f.texs[1], X: S.f.texs[2], lyap: needL ? 1 : 0, dt: s.dt, eps: s.eps, steps: m, t0: S.k * s.dt }).draw(out);
-        release(S.f); S.f = out; S.k += m; n -= m; spent += S.f.w * S.f.h * m;
+        upd.use().set({ ...physU(), init: 0, A: S.f.texs[0], B: S.f.texs[1], X: S.f.texs[2], ...o, steps: m, t0: S.k * o.dt }).draw(out);
+        release(S.f); S.f = out; S.k += m; n -= m; spent += S.f.w * S.f.h * m * (S === stab ? 2 : 1);
       }
     }
     const dropJob = () => { if (job) { release(job.f); job = null; } };
@@ -328,7 +436,7 @@ void main(){ vec2 u=gl_FragCoord.xy/n, q=(view.xy+(u*2.-1.)*view.zw-simV.xy)/sim
       if (fence) {
         const st = gl.clientWaitSync(fence, 0, 0);
         if (st !== gl.ALREADY_SIGNALED && st !== gl.CONDITION_SATISFIED) { if (++late === 2) rate = Math.max(5e5, rate * .6); return; }
-        gl.deleteSync(fence); fence = null; if (late === 0 && spent >= rate * .5) rate = Math.min(6e9, rate * 1.3); late = 0;
+        gl.deleteSync(fence); fence = null; const took = performance.now() - fenceAt; if (took > 45) { if (late < 2) rate = Math.max(5e5, rate * .7); } else if (late === 0 && spent >= rate * .5) rate = Math.min(6e9, rate * 1.3); late = 0;
       }
       spent = 0;
       if (!cur) { cur = start(false, key, v); }
@@ -339,7 +447,8 @@ void main(){ vec2 u=gl_FragCoord.xy/n, q=(view.xy+(u*2.-1.)*view.zw-simV.xy)/sim
       if (S.k < K) advance(S, Math.min(K - S.k, Math.max(1, Math.floor(rate / px))));
       if (job && job.k >= K) { release(cur.f); cur = job; job = null; }
       if (!job && !cur.lo && cur.key === key && cur.k === K && s.running && !drag) { K += s.steps | 0; advance(cur, Math.min(K - cur.k, Math.max(1, Math.floor(rate / px)))); }
-      if (spent) { fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0); gl.flush(); }
+      stepStab(v);
+      if (spent) { fenceAt = performance.now(); fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0); gl.flush(); }
     }
     function restart() { K = 0; needL = s.mode === 'lyap'; dropJob(); if (cur) release(cur.f); cur = null; cpu = null; }
     function size() {
@@ -418,7 +527,8 @@ void main(){ vec2 u=gl_FragCoord.xy/n, q=(view.xy+(u*2.-1.)*view.zw-simV.xy)/sim
       }
       r1.textContent = 'θ₁ ' + FX.fmt(st0[0], .01); r2.textContent = 'θ₂ ' + FX.fmt(st0[1], .01);
       const T = cpu ? cpu.k * s.dt : 0, lam = T > 0 ? cpu.lsum / T : 0;
-      rg.textContent = T < 4 ? 'net begonnen' : (lam > .9 ? 'chaotisch' : lam > .45 ? 'twijfelgeval' : 'regelmatig') + (cpu.flipT < 0 ? '' : ', slaat om');
+      const eil = s.stab && sel && isl.find(m => m.p[0] === sel[0] && m.p[1] === sel[1]);
+      rg.textContent = eil ? (eil.T > 0 ? `stabiel, elke ${eil.T.toFixed(2).replace('.', ',')} s` : 'stabiel') : T < 4 ? 'net begonnen' : (lam > .9 ? 'chaotisch' : lam > .45 ? 'twijfelgeval' : 'regelmatig') + (cpu.flipT < 0 ? '' : ', slaat om');
       rg.title = `λ ≈ ${lam.toFixed(2)} per seconde` + (cpu && cpu.flipT >= 0 ? `, eerste keer om na ${cpu.flipT.toFixed(1)} s` : '');
     }
     const cpos = e => { const r = pc.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
@@ -550,6 +660,10 @@ void main(){ vec2 u=gl_FragCoord.xy/n, q=(view.xy+(u*2.-1.)*view.zw-simV.xy)/sim
         if (s.buren) { const r = Math.max(9, s.nbD); x.strokeStyle = '#fff'; x.setLineDash([3, 3]); x.lineWidth = 1.5; x.beginPath(); x.arc(sx, sy, r + 6, 0, 7); x.stroke(); x.setLineDash([]); }
         x.fillStyle = cardC; x.beginPath(); x.arc(sx, sy, 8, 0, 7); x.fill(); x.strokeStyle = '#000'; x.lineWidth = 5; x.stroke(); x.strokeStyle = '#fff'; x.lineWidth = 2.5; x.stroke();
       }
+      if (s.stab && s.stabPts && !build) {
+        for (const m of isl) { const [X, Y] = view.toScreen(...m.p, cw, ch); if (X < -9 || Y < -9 || X > cw + 9 || Y > ch + 9) continue; x.beginPath(); x.arc(X, Y, m.T >= 0 ? 5.5 : 4, 0, 7); x.fillStyle = m.T >= 0 ? '#5affb8' : '#0c3a29'; x.fill(); x.strokeStyle = '#000'; x.lineWidth = 4; x.stroke(); x.strokeStyle = m.T >= 0 ? '#fff' : '#5affb8'; x.lineWidth = 1.8; x.stroke(); }
+        const m = hov && nearIsl(...hov); if (m) { const [X, Y] = view.toScreen(...m.p, cw, ch), t = m.T > 0 ? `herhaalt elke ${m.T.toFixed(2).replace('.', ',')} s` : m.T === 0 ? 'hangt stil' : 'stabiel'; x.font = '650 14px Archivo, sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; const w = x.measureText(t).width + 20, bx = Math.max(w / 2 + 6, Math.min(cw - w / 2 - 6, X)), by = Y > 120 ? Y - 26 : Y + 26; x.fillStyle = '#000'; x.fillRect(bx - w / 2, by - 14, w, 28); x.fillStyle = '#5affb8'; x.fillText(t, bx, by + 1); x.textAlign = 'left'; return; }
+      }
       if (hov && s.lens && !g.trace && hovR.data && hovR.data[0] < 1e8 && !(build && build.n)) {
         const D = hovR.data, r = 46, X = hov[0] + (hov[0] > cw - 130 ? -66 : 66), Y = Math.max(r + 8, hov[1] - 58), c = colAt(D[0], D[1]);
         x.strokeStyle = c; x.lineWidth = 3; x.beginPath(); x.moveTo(hov[0], hov[1]); x.lineTo(X, Y); x.stroke();
@@ -558,11 +672,14 @@ void main(){ vec2 u=gl_FragCoord.xy/n, q=(view.xy+(u*2.-1.)*view.zw-simV.xy)/sim
     }
 
     const stopBuild = () => { build = null; };
+    const nearIsl = (x, y, r = 14) => { let b = null; if (s.stab && s.stabPts) for (const m of isl) { const [X, Y] = view.toScreen(...m.p, ctx.cw(), ctx.ch()), d = Math.hypot(X - x, Y - y); if (d < r) { r = d; b = m; } } return b; };
+    const pickIsl = m => { sel = m.p.slice(); s._sel = sel; s.card = true; ctx.sync(); };
+    const setStab = on => { s.stab = on; if (on) { stopBuild(); if (s.mode === 'pos' || s.mode === 'six') s.mode = 'angles'; } ctx.sync(); };
     FX.panzoom(ov, {
       pan(dx, dy) { view.pan(dx, dy, ctx.ch()); stopBuild(); },
       zoom(f, x, y) { view.zoom(f, x, y, ctx.cw(), ctx.ch()); if (view.h > 40) view.h = 40; stopBuild(); },
-      click(x, y) { sel = view.toWorld(x, y, ctx.cw(), ctx.ch()); s._sel = sel; if (!s.card) { s.card = true; ctx.sync(); } stopBuild(); },
-      hover(x, y) { hov = [x, y]; }, leave() { hov = null; },
+      click(x, y) { const m = nearIsl(x, y); if (m) { stopBuild(); pickIsl(m); return; } sel = view.toWorld(x, y, ctx.cw(), ctx.ch()); s._sel = sel; if (!s.card) { s.card = true; ctx.sync(); } stopBuild(); },
+      hover(x, y) { hov = [x, y]; ov.style.cursor = nearIsl(x, y) ? 'pointer' : ''; }, leave() { hov = null; },
     });
     const SCENE = {
       ontstaan() { Object.assign(s, { mode: 'angles', grid: 'uit', pix: false, plane: 'tt', running: true }); view.reset(); restart(); build = { n: 6, i: 0, t: 0 }; },
@@ -570,10 +687,12 @@ void main(){ vec2 u=gl_FragCoord.xy/n, q=(view.xy+(u*2.-1.)*view.zw-simV.xy)/sim
       punten() { Object.assign(s, { mode: 'pos', img: 'kaart', grid: 'uit', pix: false, plane: 'tt', running: true }); view.reset(); restart(); },
       chaos() { Object.assign(s, { mode: 'lyap', grid: 'uit', pix: false, plane: 'tt', running: true }); view.reset(); if (K * s.dt > 25) restart(); },
     };
+    const stabSlot = ctx.slot('stab');
     size();
     return {
       timeline: { t: () => K * s.dt, max: () => Math.max(30, Math.ceil(K * s.dt / 30 + 1e-9) * 30), seek(t) { stopBuild(); K = Math.round(t / s.dt); }, speed(p) { s.steps = Math.round(60 ** p); }, speedPos: () => Math.log(s.steps) / Math.log(60),
         busy: () => job ? (job.lo ? .1 : .2) + .8 * (K ? job.k / K : 1) * (job.lo ? .1 : 1) : cur && K - cur.k > s.steps ? cur.k / K : null },
+      stable: { on: () => s.stab, toggle: () => setStab(!s.stab), text: () => !s.stab ? 'Stabiel' : stab ? `Stabiel ${Math.floor(stab.k * SDT / s.stabT * 100)}%` : stabOk && stabOk.key === stabKey && !stabRB ? `Stabiel: ${isl.length}${gen ? '…' : ''}` : 'Stabiel…' },
       resize: size,
       param(k) {
         stopBuild();
@@ -583,6 +702,8 @@ void main(){ vec2 u=gl_FragCoord.xy/n, q=(view.xy+(u*2.-1.)*view.zw-simV.xy)/sim
           else if (O) { Object.assign(s, FX.DP.physDefaults, { rod: true, plane: 'tt', w1: O[2], w2: O[3], mode: 'lyap', showPath: true, card: true, dt: 0.005 }); view.reset(); sel = [O[0], O[1]]; s._sel = sel; }
           s.orbit = ''; restart(); ctx.sync(); return;
         }
+        if (k === 'stab') { setStab(s.stab); return; }
+        if (k === 'mode' && s.stab && (s.mode === 'pos' || s.mode === 'six')) { s.stab = false; ctx.sync(); }
         if (k === 'img' || k === 'pal') { makeImg(); return; }
         if (k === 'res') { size(); return; }
         if (k === 'dt') { dropJob(); if (cur) K = Math.round(K * lastDt / s.dt); lastDt = s.dt; }
@@ -590,6 +711,7 @@ void main(){ vec2 u=gl_FragCoord.xy/n, q=(view.xy+(u*2.-1.)*view.zw-simV.xy)/sim
       },
       action(a) {
         if (a.startsWith('scene:')) { const f = SCENE[a.slice(6)]; if (f) { stopBuild(); f(); ctx.sync(); } return; }
+        if (a === 'stabNext') { const v = vec(), L = isl.filter(m => Math.abs(m.p[0] - v[0]) < v[2] && Math.abs(m.p[1] - v[1]) < v[3]); if (L.length) pickIsl(L[islI = (islI + 1) % L.length]); else ctx.toast('Nog geen stippen gevonden in dit beeld.'); return; }
         if (a === 'toggle') s.running = !s.running;
         if (a === 'restart') { stopBuild(); s.running = true; restart(); }
         if (a === 'view') view.reset();
@@ -599,7 +721,7 @@ void main(){ vec2 u=gl_FragCoord.xy/n, q=(view.xy+(u*2.-1.)*view.zw-simV.xy)/sim
       frame(dt) {
         if (build) { build.t += dt; const L = [4.5, 3, 2.6, 2.4, 2, 2]; if (build.t > L[build.i]) { build.t = 0; build.i++; build.n *= 2; if (build.i >= L.length) build = null; } }
         const keep = s.steps; if (build) s.steps = 1; compute(); s.steps = keep;
-        syncCPU(); keyMap();
+        if (s.stab) readStab(); syncCPU(); keyMap();
         const g = G(); if (g.pend) { gridR.size(g.nx, g.ny); gridR.run(vec()); }
         if (hov && s.lens) { const [wx, wy] = view.toWorld(hov[0], hov[1], ctx.cw(), ctx.ch()); hovR.size(1, 1); hovR.run([wx, wy, 1, 1]); }
         const kind = ['lyap', 'flip', 'flips', 'energy'].includes(s.mode) ? 'seq' : 'cyc', pk = kind + (kind === 'seq' ? s.spal : s.pal);
@@ -612,7 +734,8 @@ void main(){ vec2 u=gl_FragCoord.xy/n, q=(view.xy+(u*2.-1.)*view.zw-simV.xy)/sim
           PTS.use().set({ A: cur.f.texs[0], img: imgTex, stride, gw, plane: planeIdx[s.plane], res: [w, h], view: vec(), simV: cur.view, psz: s.posSize * cv.width / ctx.cw(), alpha: Math.min(1, 0.35 + 60000 / (gw * gh)) });
           gl.bindVertexArray(gl.vao); gl.drawArrays(gl.POINTS, 0, gw * gh); gl.disable(gl.BLEND);
         } else
-          disp.use().set({ ...physU(), atlas: atlasTex, dimOut: s.dimOut ? 1 : 0, view: vec(), simV: cur.view, plane: planeIdx[s.plane], A: cur.f.texs[0], X: cur.f.texs[2], pal: palTex, mode: modeIdx[s.mode], t: simT, lscale: s.lscale, cells: g.pix ? [g.nx, g.ny] : [0, 0], cellLine: g.nx <= 60 ? .8 : 0, Emin: FX.DP.flipEnergy(p, s.rod), contour: { none: 0, line: 1, fill: 2 }[s.contour] ?? 0, img: imgTex, flipBg: [1, 3, 5].map(i => parseInt(s.flipBg.substr(i, 2), 16) / 255), flipScale: Math.sqrt(p.g / p.l1) }).draw(null);
+          disp.use().set({ ...((show => show ? { stabOn: 1, stabX: show.f.texs[2], stabV: show.view, stabThr: thr(show.k * SDT) } : { stabOn: 0, stabX: cur.f.texs[2] })(s.stab && !build ? (stabOk || (stab && stab.k * SDT >= 30 ? stab : null)) : null)), ...physU(), atlas: atlasTex, dimOut: s.dimOut ? 1 : 0, view: vec(), simV: cur.view, plane: planeIdx[s.plane], A: cur.f.texs[0], X: cur.f.texs[2], pal: palTex, mode: modeIdx[s.mode], t: simT, lscale: s.lscale, cells: g.pix ? [g.nx, g.ny] : [0, 0], cellLine: g.nx <= 60 ? .8 : 0, Emin: FX.DP.flipEnergy(p, s.rod), contour: { none: 0, line: 1, fill: 2 }[s.contour] ?? 0, img: imgTex, flipBg: [1, 3, 5].map(i => parseInt(s.flipBg.substr(i, 2), 16) / 255), flipScale: Math.sqrt(p.g / p.l1) }).draw(null);
+        if (s.stab) stabSlot.innerHTML = `<p class="note">${stab ? 'Alle pixels worden getest…' : `Alles binnen de groene lijn is stabiel. Lichte stippen (${isl.filter(m => m.T >= 0).length}) zijn banen die zichzelf herhalen${isl.some(m => m.T < 0) ? `, donkere (${isl.filter(m => m.T < 0).length}) losse stabiele eilandjes` : ''}.${gen ? ' Zoekt nog…' : ' Zoom in voor meer.'}`}</p>`;
         drawCard(); drawOverlay(); drawAngles();
         const v = vec(), n = g.pix ? g.nx * g.ny : W * H, z = Math.PI * 1.04 / view.h;
         ctx.status(`${n > 1e5 ? (n / 1e6).toFixed(2).replace('.', ',') + ' miljoen' : n.toLocaleString('nl')} slingers · ${v[2] < 2e-4 ? 'grens van de precisie bereikt' : z > 1.05 ? 'zoom ' + (z < 100 ? z.toFixed(1).replace('.', ',') : Math.round(z).toLocaleString('nl')) + '×' : 'hele kaart'} · ${label[s.plane][0]} van ${FX.fmt(v[0] - v[2])} tot ${FX.fmt(v[0] + v[2])} · ${label[s.plane][1]} van ${FX.fmt(v[1] - v[3])} tot ${FX.fmt(v[1] + v[3])}`);

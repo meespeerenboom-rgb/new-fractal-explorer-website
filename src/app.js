@@ -101,7 +101,7 @@
     try { inst = m.create(ctx); panel.sync(); if (scene) act('scene:' + scene); } catch (e) { showErr(e); }
     const tl = inst && inst.timeline;
     bar.hidden = !(tl || acts.has('toggle')); bar.classList.toggle('long', !!tl); $('#b-time').hidden = !tl; $('#b-tempo').hidden = !(tl && tl.speed);
-    $('#b-play').hidden = !acts.has('toggle'); $('#b-again').hidden = !(acts.has('restart') || acts.has('clear'));
+    $('#b-stab').hidden = !(inst && inst.stable); $('#b-play').hidden = !acts.has('toggle'); $('#b-again').hidden = !(acts.has('restart') || acts.has('clear'));
     $('#zoom').hidden = !FX.pz; $('#btn-fit').hidden = !acts.has('view');
   }
   const route = () => open((location.hash || '#start').slice(1));
@@ -114,6 +114,8 @@
   seek.addEventListener('input', () => { seeking = true; inst.timeline.seek(+seek.value); fill(seek); });
   seek.addEventListener('change', () => { seeking = false; seek.blur(); });
   speed.addEventListener('input', () => { inst.timeline.speed(speed.value / 100); fill(speed); ctx.sync(); });
+  const stabBtn = $('#b-stab');
+  stabBtn.addEventListener('click', () => { inst.stable.toggle(); stabBtn.blur(); });
   $('#b-play').addEventListener('click', () => act('toggle'));
   $('#b-again').addEventListener('click', () => act(acts.has('restart') ? 'restart' : 'clear'));
   $('#btn-fit').addEventListener('click', () => act('view'));
@@ -133,7 +135,7 @@
       toast('Beeld gekopieerd');
     } catch (e) { toast('Kopiëren lukt niet in deze browser'); }
   });
-  help.querySelector('.kl').innerHTML = `<dl class="keylist">${[['Slepen', 'verschuiven of draaien'], ['Scrollen, knijpen', 'zoomen'], ['Klikken', 'punt kiezen'], ['Spatie', 'pauze en verder'], ['+ en −', 'zoomen'], ['R', 'hele beeld'], ['H', 'instellingen verbergen'], ['F', 'volledig scherm'], ['[ en ]', 'vorige en volgende fractal'], ['/', 'zoeken']].map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join('')}</dl>`;
+  help.querySelector('.kl').innerHTML = `<dl class="keylist">${[['Slepen', 'verschuiven of draaien'], ['Scrollen, knijpen', 'zoomen'], ['Klikken', 'punt kiezen'], ['Spatie', 'pauze en verder'], ['+ en −', 'zoomen'], ['R', 'hele beeld'], ['H', 'instellingen verbergen'], ['S', 'stabiele punten (slingerfractal)'], ['F', 'volledig scherm'], ['[ en ]', 'vorige en volgende fractal'], ['/', 'zoeken']].map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join('')}</dl>`;
   help.addEventListener('click', e => { if (e.target === help || e.target.closest('.close')) help.hidden = true; });
   document.addEventListener('keydown', e => {
     if (e.key === 'Escape') { help.hidden = true; setMenu(false); }
@@ -146,6 +148,7 @@
     else if (k === ' ' && acts.has('toggle') && !e.target.closest('button')) { e.preventDefault(); act('toggle'); }
     else if (k === 'f') $('#btn-full').click();
     else if (k === 'h') bare();
+    else if (k === 's' && inst && inst.stable) inst.stable.toggle();
     else if (k === 'r' && acts.has('view')) act('view');
     else if (k === '+' || k === '=') zoomBy(1.6);
     else if (k === '-') zoomBy(.625);
@@ -159,6 +162,7 @@
     if (cur && inst) {
       if (statusText !== shown) { shown = statusText; statusEl.textContent = statusText.split(' · ').slice(0, 2).join(', '); statusEl.title = statusText.replaceAll(' · ', '\n'); }
       bar.classList.toggle('run', !!s.running);
+      if (inst.stable) { const t = inst.stable.text(); if (stabBtn.textContent !== t) stabBtn.textContent = t; stabBtn.setAttribute('aria-pressed', !!inst.stable.on()); }
       const tl = inst.timeline;
       if (tl) {
         const T0 = tl.t(), b = tl.busy(); $('#b-t').textContent = T0.toFixed(1).replace('.', ',') + ' s';

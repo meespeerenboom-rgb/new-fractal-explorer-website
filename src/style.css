@@ -45,6 +45,9 @@ body.bare #panel,body.at-home #panel{display:none}
 #b-play path{fill:currentColor;stroke:none}
 #b-play .pa,#bar.run #b-play .pl{display:none}
 #bar.run #b-play .pa{display:inline}
+#bar #b-stab{width:auto;min-width:112px;padding:0 14px;font-weight:650;font-size:14px;background:var(--field);white-space:nowrap}
+#bar #b-stab:hover{background:var(--line)}
+#bar #b-stab[aria-pressed=true]{background:#5affb8;color:#06231a}
 #b-time{display:flex;align-items:center;gap:10px;flex:1;padding:0 8px}
 #b-t{min-width:62px;text-align:right;font-weight:600;font-size:14.5px;white-space:nowrap}
 #b-tempo{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--mute);width:150px;flex:none;padding-right:8px}
@@ -168,3 +171,7 @@ body.at-home #view{overflow-y:auto}
 }
 @media (max-width:820px) and (max-height:480px){#app{grid-template-columns:minmax(0,1fr) 300px;grid-template-rows:minmax(0,1fr)}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
+/* smal beeld: het tempo wijkt voor de tijdbalk */
+#b-seek{min-width:80px}
+#stage{container:stage/inline-size}
+@container stage (max-width:680px){#b-tempo{display:none!important}}
